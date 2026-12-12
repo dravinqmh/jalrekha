@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JalRekha analysis charts</title>
+<style>
+:root{--deep:#0b3d4f;--aqua:#19b3c6;--ink:#10202a;--mute:#5b6b75}
+*{box-sizing:border-box}body{margin:0;font:16px/1.55 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:#f4f8f9}
+header{background:var(--deep);color:#fff;padding:20px 16px 18px}header h1{margin:0 0 4px;font-size:26px;line-height:1.1}header a{color:#9be7f0}
+main{max-width:1000px;margin:0 auto;padding:12px 14px 40px}
+.top{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
+.k{background:#fff;border-radius:14px;padding:10px 12px}.k b{display:block;font-size:24px;color:var(--deep)}.k span{font-size:13px;color:var(--mute)}
+section{background:#fff;border-radius:16px;padding:14px;margin:12px 0}
+section h2{font-size:18px;margin:0 0 6px}section p{margin:6px 0;color:#2c3b44}
+img{width:100%;height:auto;border-radius:10px;display:block;margin-top:8px}
+@media(max-width:600px){.top{grid-template-columns:1fr}}
+</style></head><body>
+<header><h1>Why spot A comes first</h1><div>Analysis behind JalRekha for the Ashti farm · <a href="./">back to the map</a></div></header>
+<main>
+<div class="top">
+ <div class="k"><b>A: 100%</b><span>of 2,000 shuffled-weight runs kept A in the plot's top 10%</span></div>
+ <div class="k"><b>B: 99%</b><span>B is almost as safe a pick, on the same fracture</span></div>
+ <div class="k"><b>C: 10%</b><span>C only wins when every factor must be good (strict method)</span></div>
+</div>
+<section><h2>1. Your plot is a gentle slope, about 8 m from top to bottom</h2><p>The fracture (orange) runs along the slope's shoulder. Land falls towards the south-west, so rain drains that way. NASA SRTM heights, smoothed; contours every 1 m.</p><img src="charts/1_terrain.png" alt="Shaded relief map with contours"></section>
+<section><h2>2. Rainwater gathers at A and in the low ground around C</h2><p>Darker blue cells have more land draining through them. Arrows show which way water flows over the surface.</p><img src="charts/2_flow.png" alt="Flow accumulation map"></section>
+<section><h2>3. Three layers of evidence make the score</h2><p>Closeness to a mapped fracture (45%), being lower than the land around (30%), and rain catchment (25%). Green crops are left out on purpose: irrigated orchards look green whatever is underground.</p><img src="charts/3_factors.png" alt="Factor maps"></section>
+<section><h2>4. Four different scoring methods agree on the fracture strip</h2><p><b>Weighted overlay</b> is what the app uses. <b>AHP</b> derives weights from pairwise judgements (fracture 3× low ground, 4× catchment; consistency ratio 0.02, well under the 0.10 limit). <b>Fuzzy gamma</b> rewards spots good on several factors at once. <b>Strict</b> scores each cell by its weakest factor.</p><img src="charts/4_methods.png" alt="Four method maps"></section>
+<section><h2>5. Robustness test: A never drops out</h2><p>Weights were randomly varied 2,000 times. Dark cells stay in the plot's top 10% almost every time; that is where the result does not depend on my choice of weights.</p><img src="charts/5_robustness.png" alt="Robustness map"></section>
+<section><h2>6. A and B rank in the top 1–14% under every method</h2><p>C is the odd one: middling by the main methods, but best under the strict method because none of its factors is poor. That makes C a sensible backup and the best place for a recharge pit.</p><img src="charts/6_ranks.png" alt="Rank bar chart"></section>
+<section><h2>7. Along the fracture, the two ends beat the middle</h2><p>A and B sit where the fracture crosses slightly lower ground. The middle stretch is on the fracture but drier.</p><img src="charts/7_profile.png" alt="Profile along fracture"></section>
+<section><h2>8. Accuracy check: why ASTER heights were dropped</h2><p>Over flat land Japan's ASTER survey scatters by several metres with no pattern matching SRTM (r = 0.13), so it would add noise, not detail.</p><img src="charts/8_dem_check.png" alt="SRTM vs ASTER"></section>
+<section><h2>9. Expected depth</h2><p>From CGWB's test borewells in Ashti taluka. Log neighbours' borewells in the app to sharpen this for your village.</p><img src="charts/9_depth.png" alt="Depth diagram"></section>
+<section><h2>Limits</h2><p>Bhuvan fracture lines are mapped at 1:50,000 and can be ~100 m off. Height data is 30 m. This picks where to run a resistivity survey; the survey picks where to drill.</p></section>
+</main></body></html>

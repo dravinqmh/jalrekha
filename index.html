@@ -81,12 +81,15 @@ input,select,textarea{width:100%;font-size:16px;padding:9px;border:1px solid #cc
   </div>
   <div class="btns">
     <button class="btn" id="bGps">Follow me</button>
+    <button class="btn" id="bScan" style="background:#19b3c6">Scan here</button>
     <button class="btn alt" id="bCmp">Compass</button>
-    <button class="btn alt" id="bLog">Log a well</button>
   </div>
   <div class="btns more" style="grid-template-columns:1fr 1fr">
+    <button class="btn alt" id="bLog">Log a well</button>
     <button class="btn alt" id="bLogs">My logs</button>
-    <button class="btn alt" id="bAbout">How it works</button>
+    <button class="btn alt" id="bScans">My scans</button>
+    <a class="btn alt" href="analysis.html" style="text-decoration:none;display:flex;align-items:center;justify-content:center">Analysis charts</a>
+    <button class="btn alt" id="bAbout" style="grid-column:1/3">How it works</button>
   </div>
   <div class="note">This narrows where to run a resistivity survey. It does not see water underground: the survey decides the final point.</div>
 </div>
@@ -114,11 +117,13 @@ input,select,textarea{width:100%;font-size:16px;padding:9px;border:1px solid #cc
   <li><b>25% – rain catchment</b>: how much slope drains through that point.</li></ul>
   <p>Green crops are <b>not</b> counted: irrigated orchards look green whatever is underground.</p>
   <p><b>Depth</b> comes from CGWB's test borewells in Ashti taluka (122–200 m deep; water-bearing zones logged at 5–159 m). Logs you add within 1.5 km show their own median.</p>
+  <p><b>Scan here</b> runs the same method live for about 660 m around you (or around the map centre): ground height from Terrarium tiles (SRTM-based), fractures from ISRO Bhuvan (Maharashtra only). Scans are saved on this phone. Outside Ashti, the depth shown is the Ashti figure as a rough guide.</p>
   <p>Japan's ASTER height data was checked too, but over this flat land it disagreed with SRTM (correlation 0.13), so it isn't used.</p>
   <button class="btn" onclick="this.closest('dialog').close()">Close</button></dialog>
 
 <script src="leaflet.js"></script>
 <script src="data.js"></script>
+<script src="scan.js"></script>
 <script>
 {
 const J=window.JR, G=J.grid, M_LAT=110574, M_LNG=111320*Math.cos(19.01*Math.PI/180);
@@ -141,10 +146,10 @@ layers.forEach(([n,l])=>{const b=document.createElement('button');b.className='c
   b.onclick=()=>{map.hasLayer(l)?map.removeLayer(l):map.addLayer(l);b.classList.toggle('on')};chips.appendChild(b);});
 
 // --- sampling
-function bil(A,la,ln){const fi=(la-G.lat0)/G.step,fj=(ln-G.lng0)/G.step;if(fi<0||fj<0||fi>G.rows-1||fj>G.cols-1)return null;
-  const i=Math.min(Math.floor(fi),G.rows-2),j=Math.min(Math.floor(fj),G.cols-2),a=fi-i,b=fj-j;
+function bil(A,la,ln,Q=G){if(!A)return null;const fi=(la-Q.lat0)/Q.step,fj=(ln-Q.lng0)/Q.step;if(fi<0||fj<0||fi>Q.rows-1||fj>Q.cols-1)return null;
+  const i=Math.min(Math.floor(fi),Q.rows-2),j=Math.min(Math.floor(fj),Q.cols-2),a=fi-i,b=fj-j;
   return A[i][j]*(1-a)*(1-b)+A[i+1][j]*a*(1-b)+A[i][j+1]*(1-a)*b+A[i+1][j+1]*a*b;}
-function near(A,la,ln){const i=Math.round((la-G.lat0)/G.step),j=Math.round((ln-G.lng0)/G.step);return(i<0||j<0||i>=G.rows||j>=G.cols)?null:A[i][j];}
+function near(A,la,ln,Q=G){if(!A)return null;const i=Math.round((la-Q.lat0)/Q.step),j=Math.round((ln-Q.lng0)/Q.step);return(i<0||j<0||i>=Q.rows||j>=Q.cols)?null:A[i][j];}
 const xy=(la,ln)=>[(ln-75.14)*M_LNG,(la-19.01)*M_LAT];
 function segD(p,a,b){const dx=b[0]-a[0],dy=b[1]-a[1];let t=((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy||1);t=Math.max(0,Math.min(1,t));return Math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dy);}
 function frDist(la,ln){const p=xy(la,ln);let m=1e9;J.lines.forEach(l=>{for(let k=0;k<l.length-1;k++)m=Math.min(m,segD(p,xy(...l[k]),xy(...l[k+1])))});return m;}
@@ -162,32 +167,60 @@ function drawLogs(){logLayer.clearLayers();getLogs().forEach(o=>L.circleMarker([
 drawLogs();
 const median=a=>{a=[...a].sort((x,y)=>x-y);const m=a.length>>1;return a.length%2?a[m]:(a[m-1]+a[m])/2;};
 
+// --- scans
+const SK='jalrekha.scans.v1';
+let SCANS=(()=>{try{return JSON.parse(localStorage.getItem(SK)||'[]')}catch(e){return[]}})();
+const saveScans=()=>{try{localStorage.setItem(SK,JSON.stringify(SCANS.slice(-8).map(x=>({...x,frImg:null}))))}catch(e){}};
+const scanLayer=L.layerGroup().addTo(map);
+function drawScans(){scanLayer.clearLayers();SCANS.forEach((x,q)=>{const Q=x.grid,h=Q.step/2;
+  for(let i=0;i<Q.rows;i++)for(let j=0;j<Q.cols;j++){const la=Q.lat0+i*Q.step,ln=Q.lng0+j*Q.step;
+    L.rectangle([[la-h,ln-h],[la+h,ln+h]],{stroke:false,fillColor:col(Q.score[i][j]),fillOpacity:.35,interactive:false}).addTo(scanLayer);}
+  L.rectangle([[Q.lat0-h,Q.lng0-h],[Q.lat0+(Q.rows-1)*Q.step+h,Q.lng0+(Q.cols-1)*Q.step+h]],{color:'#19b3c6',weight:2,fill:false,dashArray:'6 4',interactive:false}).addTo(scanLayer);
+  if(x.frImg)L.imageOverlay(x.frImg.url,x.frImg.bounds,{opacity:.9,interactive:false}).addTo(scanLayer);
+  x.picks.forEach((p,k)=>L.marker([p.lat,p.lng],{icon:L.divIcon({className:'spot',html:`${k+1}`})}).bindPopup(`<b>Scan ${q+1} · spot ${k+1}</b> · score ${p.score}<br>${p.fracture_m!=null?p.fracture_m+' m from fracture':'no fracture data'}<br>${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`).addTo(scanLayer));});}
+drawScans();
+document.getElementById('bScan').onclick=async()=>{
+  const c=here&&watch!=null?here:[map.getCenter().lat,map.getCenter().lng],btn=document.getElementById('bScan'),v=document.getElementById('verdict');
+  btn.disabled=true;btn.textContent='Scanning…';
+  try{const x=await JRScan.run(c[0],c[1],m=>v.textContent=m);x.frImg&&(x.frImg.url=URL.createObjectURL(await (await fetch(x.frImg.url)).blob()));
+    SCANS.push(x);saveScans();drawScans();map.setView(c,17);
+    show(c[0],c[1],'scan centre');
+    const b=x.picks[0];document.getElementById('navD').textContent=`Best in this scan: spot 1, score ${b.score}. ${x.frNote}`;
+  }catch(e){v.textContent='Scan failed: '+e.message;}
+  btn.disabled=false;btn.textContent='Scan here';};
+document.getElementById('bScans').onclick=()=>{const ul=document.getElementById('logs');ul.innerHTML='';
+  if(!SCANS.length)ul.innerHTML='<li>No scans yet. Stand somewhere (or move the map) and tap Scan here.</li>';
+  SCANS.forEach((x,q)=>{const li=document.createElement('li');li.textContent=`Scan ${q+1} · ${x.when} · best ${x.picks[0].score} at ${x.picks[0].lat.toFixed(5)}, ${x.picks[0].lng.toFixed(5)}${x.hasFr?'':' · no fracture data'}`;
+    li.onclick=()=>{map.setView(x.center,17);document.getElementById('dLogs').close();show(x.center[0],x.center[1],'scan centre');};ul.appendChild(li);});
+  const clr=document.createElement('li');clr.innerHTML='<button class="btn alt" style="width:100%">Clear all scans</button>';clr.onclick=()=>{SCANS=[];saveScans();drawScans();document.getElementById('dLogs').close();};ul.appendChild(clr);
+  document.querySelector('#dLogs h3').textContent='My scans';document.getElementById('dLogs').showModal();};
 // --- readout
 let here=null,heading=null;
 function show(la,ln,src){
   here=[la,ln];
-  const s=bil(G.score,la,ln);
+  const sc=[...SCANS].reverse().find(x=>bil(x.grid.score,la,ln,x.grid)!=null);const Q=sc?sc.grid:G;
+  const s=bil(Q.score,la,ln,Q);
   const box=document.getElementById('scoreBox');
-  const where=`${la.toFixed(5)}, ${ln.toFixed(5)} · ${src}`;
+  const where=`${la.toFixed(5)}, ${ln.toFixed(5)} · ${src}${sc?' · scan '+sc.when:''}`;
   if(s==null){box.style.background='#889';box.querySelector('b').textContent='–';
-    document.getElementById('verdict').textContent='Outside the surveyed area';document.getElementById('where').textContent=where;}
+    document.getElementById('verdict').textContent='Not scanned yet – tap Scan here';document.getElementById('where').textContent=where;}
   else{box.style.background=col(s);box.querySelector('b').textContent=Math.round(s);
     document.getElementById('verdict').textContent=s>=75?'Strong – survey here':s>=60?'Good – worth a survey reading':s>=45?'Fair':'Weak – avoid';
     document.getElementById('where').textContent=where;}
-  const f=frDist(la,ln);document.getElementById('fr').textContent=f<1000?Math.round(f)+' m':'>1 km';
-  const r=bil(G.rel,la,ln);document.getElementById('rel').textContent=r==null?'–':(r<-0.8?'Lower ✓':r>0.8?'Higher ✗':'Level')+` (${r>0?'+':''}${r.toFixed(1)} m)`;
-  const c=near(G.catch,la,ln);document.getElementById('cat').textContent=c==null?'–':(c>=20?'High':c>=6?'Medium':'Low')+` (${c} cells)`;
-  const e=bil(G.elev,la,ln);document.getElementById('el').textContent=e==null?'–':Math.round(e)+' m';
+  const f=sc?(sc.grid.fr?bil(sc.grid.fr,la,ln,Q):null):frDist(la,ln);document.getElementById('fr').textContent=f==null?'No data':f<1000?Math.round(f)+' m':'>1 km';
+  const r=bil(Q.rel,la,ln,Q);document.getElementById('rel').textContent=r==null?'–':(r<-0.8?'Lower ✓':r>0.8?'Higher ✗':'Level')+` (${r>0?'+':''}${r.toFixed(1)} m)`;
+  const c=near(Q.catch,la,ln,Q);document.getElementById('cat').textContent=c==null?'–':(c>=20?'High':c>=6?'Medium':'Low')+` (${c} cells)`;
+  const e=bil(Q.elev,la,ln,Q);document.getElementById('el').textContent=e==null?'–':Math.round(e)+' m';
   // depth
   const D=J.depth, near15=getLogs().filter(o=>o.water&&dist(la,ln,o.lat,o.lng)<1500).map(o=>+o.water);
   document.getElementById('d1').textContent=`${D.first_ft[0]}–${D.first_ft[1]} ft`;
   document.getElementById('d2').textContent=`${D.drill_ft[0]}–${D.drill_ft[1]} ft`;
   document.getElementById('dnote').textContent=(near15.length?`Your ${near15.length} logged well(s) within 1.5 km: water at ${Math.round(median(near15))} ft (median). `:'')+
-    `If still dry by about ${D.stop_ft} ft, stop. Top ${D.weathered_ft[0]}–${D.weathered_ft[1]} ft is weathered rock needing casing. Estimate from CGWB Ashti test bores.`;
+    `If still dry by about ${D.stop_ft} ft, stop. Top ${D.weathered_ft[0]}–${D.weathered_ft[1]} ft is weathered rock needing casing. `+(dist(la,ln,19.0117,75.1412)<8000?'Estimate from CGWB Ashti test bores.':'Ashti (CGWB) figures shown as a guide for Deccan basalt – check this taluka\'s CGWB report or local bores.');
   nav();
 }
 function nav(){
-  if(!here)return; const P=J.picks.slice(0,3).map((p,k)=>({...p,n:String.fromCharCode(65+k),d:dist(here[0],here[1],p.lat,p.lng)})).sort((a,b)=>a.d-b.d);
+  if(!here)return; const P=J.picks.slice(0,3).map((p,k)=>({...p,n:String.fromCharCode(65+k)})).concat(SCANS.flatMap((x,q)=>x.picks.map((p,k)=>({...p,n:`S${q+1}.${k+1}`})))).map(p=>({...p,d:dist(here[0],here[1],p.lat,p.lng)})).sort((a,b)=>a.d-b.d);
   const t=P.find(p=>p.d>8)||P[0]; const b=bearing(here[0],here[1],t.lat,t.lng);
   document.getElementById('navT').textContent=`Spot ${t.n} (score ${t.score}): ${Math.round(t.d)} m ${dirName(b)}`;
   document.getElementById('navD').textContent=heading==null?`Bearing ${Math.round(b)}° from north. Tap Compass to point the arrow.`:'Arrow points to it – walk that way';
@@ -224,7 +257,7 @@ dLog.addEventListener('close',()=>{if(dLog.returnValue!=='ok')return;const f=new
   const o=Object.fromEntries(f.entries());o.lat=+c[0].toFixed(6);o.lng=+c[1].toFixed(6);o.time=new Date().toLocaleString();
   const a=getLogs();a.push(o);setLogs(a);drawLogs();if(here)show(here[0],here[1],'updated');});
 const dLogs=document.getElementById('dLogs');
-document.getElementById('bLogs').onclick=()=>{const ul=document.getElementById('logs');ul.innerHTML='';
+document.getElementById('bLogs').onclick=()=>{document.querySelector('#dLogs h3').textContent='My logged wells';const ul=document.getElementById('logs');ul.innerHTML='';
   const a=getLogs();if(!a.length)ul.innerHTML='<li>No wells logged yet.</li>';
   a.forEach(o=>{const li=document.createElement('li');li.textContent=`${o.type} · ${o.depth||'?'} ft deep · water at ${o.water||'?'} ft · ${o.yield||''} · ${o.lat}, ${o.lng}`;ul.appendChild(li);});dLogs.showModal();};
 document.getElementById('bCopy').onclick=async()=>{const a=getLogs(),k=['time','type','lat','lng','depth','water','yield','dry','note'];
