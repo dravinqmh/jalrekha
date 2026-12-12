@@ -50,6 +50,10 @@ input,select,textarea{width:100%;font-size:16px;padding:9px;border:1px solid #cc
 .lg div{display:flex;align-items:center;gap:5px}.lg s{width:12px;height:12px;border-radius:3px;display:inline-block;text-decoration:none}
 .spot{background:#fff;border:3px solid var(--deep);border-radius:50%;width:26px!important;height:26px!important;display:flex;align-items:center;justify-content:center;font-weight:800;color:var(--deep);font-size:13px;margin-left:-13px!important;margin-top:-13px!important}
 .xh,#xh{position:fixed;z-index:999;left:50%;top:50%;width:34px;height:34px;margin:-17px 0 0 -17px;pointer-events:none;background:linear-gradient(#0b3d4f,#0b3d4f) center/2px 100% no-repeat,linear-gradient(#0b3d4f,#0b3d4f) center/100% 2px no-repeat;opacity:.75;filter:drop-shadow(0 0 2px #fff)}
+#tap{position:fixed;z-index:1002;left:8px;right:8px;top:calc(env(safe-area-inset-top) + 104px);max-height:50vh;overflow:auto;background:#fff;border-radius:16px;padding:12px 14px;box-shadow:0 8px 28px #0005}
+#tap table{border-collapse:collapse;font-size:14px;width:100%}#tap td{padding:3px 8px 3px 0;vertical-align:top}#tap td:first-child{color:#5b6b75;width:42%}#tap td:last-child{font-weight:600}
+#tapX{position:absolute;right:6px;top:4px;border:0;background:none;font-size:26px;line-height:1;color:#5b6b75;width:44px;height:44px}
+.tapdot{width:16px!important;height:16px!important;margin:-8px 0 0 -8px!important;border-radius:50%;background:#ff3b30;border:3px solid #fff;box-shadow:0 0 0 2px #ff3b3055}
 .me{width:96px!important;height:96px!important;margin:-48px 0 0 -48px!important;position:relative}
 .me .dot{position:absolute;left:39px;top:39px;width:18px;height:18px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 2px #1a73e855}
 .me .beam{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from -28deg,#1a73e8 0deg,#1a73e855 28deg,#1a73e8 56deg,transparent 56deg);-webkit-mask:radial-gradient(circle,#000 0 47px,transparent 48px);mask:radial-gradient(circle,#000 0 47px,transparent 48px);opacity:.8;display:none;transition:transform .15s linear}
@@ -59,6 +63,7 @@ input,select,textarea{width:100%;font-size:16px;padding:9px;border:1px solid #cc
 <body>
 <div id="map"></div>
 <div id="xh" aria-hidden="true"></div>
+<div id="tap" hidden><button id="tapX" aria-label="Close">×</button><div id="tapBody"></div></div>
 <header><div><h1>JalRekha</h1><small>Borewell spot finder · Ashti farm</small></div><span id="gps">GPS off</span></header>
 <div class="chips" id="chips"></div>
 <div class="lg"><div><s style="background:#1565c0"></s>Strong 75+</div><div><s style="background:#1b9e5a"></s>Good 60–75</div><div><s style="background:#e0a100"></s>Fair 45–60</div><div><s style="background:#d64545"></s>Weak</div><div><s style="background:#ff8c00;height:3px"></s>Fracture</div></div>
@@ -130,8 +135,8 @@ input,select,textarea{width:100%;font-size:16px;padding:9px;border:1px solid #cc
   <button class="btn" onclick="this.closest('dialog').close()">Close</button></dialog>
 
 <script src="leaflet.js"></script>
-<script src="data.js?v=6"></script>
-<script src="scan.js?v=7"></script>
+<script src="data.js?v=9"></script>
+<script src="scan.js?v=9"></script>
 <script>
 {
 const J=window.JR, G=J.grid, M_LAT=110574, M_LNG=111320*Math.cos(19.01*Math.PI/180);
@@ -139,6 +144,7 @@ const map=L.map('map',{zoomControl:false,attributionControl:true}).setView([19.0
 const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:19,attribution:'Esri imagery · ISRO Bhuvan · NASA SRTM · CGWB'}).addTo(map);
 const bhuvanZones=L.tileLayer.wms('https://bhuvan-vec1.nrsc.gov.in/bhuvan/wms',{layers:'gw:MH_LGEOM',format:'image/png',transparent:true,opacity:.55,maxZoom:20});
 const bhuvanFr=L.tileLayer.wms('https://bhuvan-vec1.nrsc.gov.in/bhuvan/wms',{layers:'gw:MH_STRU1',format:'image/png',transparent:true,maxZoom:20});
+const depFt=d=>d==='<30 m'?'under 100 ft':d==='30–80 m'?'100–260 ft':d==='>80 m'?'over 260 ft':d;
 const col=s=>s>=75?'#1565c0':s>=60?'#1b9e5a':s>=45?'#e0a100':'#d64545';
 const heat=L.layerGroup(); const h=G.step/2;
 for(let i=0;i<G.rows;i++)for(let j=0;j<G.cols;j++){const la=G.lat0+i*G.step,ln=G.lng0+j*G.step,s=G.score[i][j];
@@ -147,7 +153,7 @@ heat.addTo(map);
 const fr=L.layerGroup(J.lines.map(l=>L.polyline(l,{color:'#ff8c00',weight:4,opacity:.95,dashArray:'10 6'}))).addTo(map);
 const plot=L.polygon(J.plot,{color:'#fff',weight:2,fill:false,dashArray:'4 4'}).addTo(map);
 const spots=L.layerGroup(J.picks.slice(0,3).map((p,k)=>L.marker([p.lat,p.lng],{icon:L.divIcon({className:'spot',html:String.fromCharCode(65+k)})}).on('click',()=>{navTarget=String.fromCharCode(65+k);nav();})
-  .bindPopup(`<b>Spot ${String.fromCharCode(65+k)}</b> · score ${p.score}<br>${p.fracture_m} m from fracture<br>Bhuvan: ${p.zone}, wells ${p.depth}<br>${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`))).addTo(map);
+  .bindPopup(`<b>Spot ${String.fromCharCode(65+k)}</b> · score ${p.score}<br>${p.fracture_m} m from fracture<br>Bhuvan: ${p.zone}, wells ${depFt(p.depth)}<br>${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`))).addTo(map);
 const layers=[['Score',heat],['Fractures',fr],['Spots',spots],['Plot',plot],['Bhuvan zones',bhuvanZones],['Bhuvan fractures',bhuvanFr]];
 const chips=document.getElementById('chips');
 layers.forEach(([n,l])=>{const b=document.createElement('button');b.className='chip'+(map.hasLayer(l)?' on':'');b.textContent=n;
@@ -185,7 +191,7 @@ function drawScans(){scanLayer.clearLayers();SCANS.forEach((x,q)=>{const Q=x.gri
     L.rectangle([[la-h,ln-h],[la+h,ln+h]],{stroke:false,fillColor:col(Q.score[i][j]),fillOpacity:.35,interactive:false}).addTo(scanLayer);}
   L.rectangle([[Q.lat0-h,Q.lng0-h],[Q.lat0+(Q.rows-1)*Q.step+h,Q.lng0+(Q.cols-1)*Q.step+h]],{color:'#19b3c6',weight:2,fill:false,dashArray:'6 4',interactive:false}).addTo(scanLayer);
   if(x.frImg)L.imageOverlay(x.frImg.url,x.frImg.bounds,{opacity:.9,interactive:false}).addTo(scanLayer);
-  x.picks.forEach((p,k)=>L.marker([p.lat,p.lng],{icon:L.divIcon({className:'spot',html:`${k+1}`})}).on('click',()=>{navTarget=`S${q+1}.${k+1}`;nav();}).bindPopup(`<b>Scan ${q+1} · spot ${k+1}</b> · score ${p.score}<br>${p.fracture_m!=null?p.fracture_m+' m from fracture':'no fracture data'}<br>${p.zone?'Bhuvan: '+p.zone+', wells '+p.depth+'<br>':''}${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`).addTo(scanLayer));});}
+  x.picks.forEach((p,k)=>L.marker([p.lat,p.lng],{icon:L.divIcon({className:'spot',html:`${k+1}`})}).on('click',()=>{navTarget=`S${q+1}.${k+1}`;nav();}).bindPopup(`<b>Scan ${q+1} · spot ${k+1}</b> · score ${p.score}<br>${p.fracture_m!=null?p.fracture_m+' m from fracture':'no fracture data'}<br>${p.zone?'Bhuvan: '+p.zone+', wells '+depFt(p.depth)+'<br>':''}${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`).addTo(scanLayer));});}
 drawScans();
 document.getElementById('bScan').onclick=async()=>{
   const c=[map.getCenter().lat,map.getCenter().lng],btn=document.getElementById('bScan'),v=document.getElementById('verdict');
@@ -203,7 +209,7 @@ document.getElementById('bScans').onclick=()=>{const ul=document.getElementById(
   const clr=document.createElement('li');clr.innerHTML='<button class="btn alt" style="width:100%">Clear all scans</button>';clr.onclick=()=>{SCANS=[];saveScans();drawScans();document.getElementById('dLogs').close();};ul.appendChild(clr);
   document.querySelector('#dLogs h3').textContent='My scans';document.getElementById('dLogs').showModal();};
 // --- readout
-let here=null,heading=null,navLine=null,navTarget=null;
+let here=null,heading=null,navLine=null,navTarget=null,INFO=null;
 function show(la,ln,src){
   here=[la,ln];
   const sc=[...SCANS].reverse().find(x=>bil(x.grid.score,la,ln,x.grid)!=null);const Q=sc?sc.grid:G;
@@ -215,21 +221,33 @@ function show(la,ln,src){
   else{box.style.background=col(s);box.querySelector('b').textContent=Math.round(s);
     document.getElementById('verdict').textContent=s>=75?'Strong – survey here':s>=60?'Good – worth a survey reading':s>=45?'Fair':'Weak – avoid';
     document.getElementById('where').textContent=where;}
-  const f=sc?(sc.grid.fr?bil(sc.grid.fr,la,ln,Q):null):frDist(la,ln);document.getElementById('fr').textContent=f==null?'No data':f<1000?Math.round(f)+' m':'>1 km';
-  const r=bil(Q.rel,la,ln,Q);document.getElementById('rel').textContent=r==null?'–':(r<-0.8?'Lower ✓':r>0.8?'Higher ✗':'Level')+` (${r>0?'+':''}${r.toFixed(1)} m)`;
-  const c=near(Q.catch,la,ln,Q);document.getElementById('cat').textContent=c==null?'–':(c>=20?'High':c>=6?'Medium':'Low')+` (${c} cells)`;
-  const e=bil(Q.elev,la,ln,Q);document.getElementById('el').textContent=e==null?'–':Math.round(e)+' m';
+  const FT=3.28084, ft=m=>Math.round(m*FT);
+  const f=sc?(sc.grid.fr?bil(sc.grid.fr,la,ln,Q):null):frDist(la,ln);
+  const frT=f==null?'No data':f<1000?`${Math.round(f)} m away (${ft(f)} ft)`:'over 1 km away';
+  document.getElementById('fr').textContent=frT;
+  const r=bil(Q.rel,la,ln,Q);
+  const relT=r==null?'–':(r<-0.8?'Lower than around ✓':r>0.8?'Higher than around ✗':'Level with around')+` (${r>0?'+':''}${(r*FT).toFixed(0)} ft)`;
+  document.getElementById('rel').textContent=relT;
+  const c=near(Q.catch,la,ln,Q),catT=c==null?'–':(c>=20?'High':c>=6?'Medium':'Low')+` (${c} cell${c==1?'':'s'} drain${c==1?'s':''} here)`;
+  document.getElementById('cat').textContent=catT;
+  const e=bil(Q.elev,la,ln,Q),elT=e==null?'–':`${ft(e).toLocaleString('en-IN')} ft above sea`;
+  document.getElementById('el').textContent=elT;
   const zc=sc?sc.zoneCls:J.zoneCls, dc=sc?sc.depCls:J.depCls, zi=near(Q.zone,la,ln,Q), di=near(Q.dep,la,ln,Q);
-  const ftOf=d=>d==='<30 m'?'under 100 ft':d==='30–80 m'?'100–260 ft':d==='>80 m'?'over 260 ft':'';
-  document.getElementById('zn').textContent=zi==null||zi<0?'No data':`${zc[zi]} · wells ${dc[di]}`;
+  const ftOf=d=>d==='<30 m'?'under 100 ft':d==='30–80 m'?'100–260 ft':d==='>80 m'?'over 260 ft':'–';
+  const hasZ=zi!=null&&zi>=0, lpm=hasZ?zc[zi]:null, wellFt=hasZ?ftOf(dc[di]):null;
+  const lph=t=>{const m=t&&t.match(/(\d+)\D+(\d+)/);return m?` (${(+m[1]*60).toLocaleString('en-IN')}–${(+m[2]*60).toLocaleString('en-IN')} L/hour)`:''};
+  document.getElementById('zn').textContent=hasZ?`${lpm} · wells ${wellFt}`:'No data';
   const dd=sc?(sc.grid.dyke?near(sc.grid.dyke,la,ln,Q):null):null;
-  document.getElementById('dk').textContent=sc?(dd==null?'None within 1.3 km':dd<1000?Math.round(dd)+' m':'>1 km'):'None within ~1.6 km';
+  const dkT=sc?(dd==null?'None within 1.3 km':dd<1000?`${Math.round(dd)} m away`:'over 1 km away'):'None within ~1.6 km';
+  document.getElementById('dk').textContent=dkT;
   // depth
   const D=J.depth, near15=getLogs().filter(o=>o.water&&dist(la,ln,o.lat,o.lng)<1500).map(o=>+o.water);
   document.getElementById('d1').textContent=`${D.first_ft[0]}–${D.first_ft[1]} ft`;
   document.getElementById('d2').textContent=`${D.drill_ft[0]}–${D.drill_ft[1]} ft`;
-  document.getElementById('dnote').textContent=(zi!=null&&zi>=0?`Bhuvan rates this zone ${zc[zi]} from wells ${dc[di]} deep (${ftOf(dc[di])}). `:'')+(near15.length?`Your ${near15.length} logged well(s) within 1.5 km: water at ${Math.round(median(near15))} ft (median). `:'')+
-    `If still dry by about ${D.stop_ft} ft, stop. Top ${D.weathered_ft[0]}–${D.weathered_ft[1]} ft is weathered rock needing casing. `+(dist(la,ln,19.0117,75.1412)<8000?'Estimate from CGWB Ashti test bores.':'Ashti (CGWB) figures shown as a guide for Deccan basalt – check this taluka\'s CGWB report or local bores.');
+  const logT=near15.length?`Your ${near15.length} logged well(s) within 1.5 km: water at ${Math.round(median(near15))} ft (median).`:'';
+  document.getElementById('dnote').textContent=(hasZ?`Bhuvan expects ${lpm} from wells ${wellFt} deep here. `:'')+(logT?logT+' ':'')+
+    `If still dry by about ${D.stop_ft} ft, stop. Top ${D.weathered_ft[0]}–${D.weathered_ft[1]} ft is weathered rock needing casing. `+(dist(la,ln,19.0117,75.1412)<8000?'Drill range from CGWB Ashti test bores.':'Drill range uses Ashti (CGWB) figures as a guide – check this taluka\'s CGWB report or local bores.');
+  INFO={la,ln,s,lpm,lph:lph(lpm),wellFt,frT,relT,catT,elT,dkT,logT,D};
   nav();
 }
 function nav(){
@@ -240,7 +258,27 @@ function nav(){
   document.getElementById('arrow').style.transform=`rotate(${(heading==null?b:b-heading)}deg)`;
   if(me&&watch!=null){const ml=me.getLatLng();if(!navLine)navLine=L.polyline([ml,[t.lat,t.lng]],{color:'#19b3c6',weight:3,dashArray:'2 8',interactive:false}).addTo(map);else navLine.setLatLngs([ml,[t.lat,t.lng]]);}
 }
-map.on('click',e=>show(e.latlng.lat,e.latlng.lng,'tapped'));
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+map.on('click',e=>{show(e.latlng.lat,e.latlng.lng,'tapped');const I=INFO;if(!I)return;
+  document.getElementById('sheet').classList.add('min');
+  const row=(k,v)=>`<tr><td>${k}</td><td>${esc(v)}</td></tr>`;
+  document.getElementById('tapBody').innerHTML=`<div style="font-size:16px;font-weight:800;margin:0 40px 6px 0">${I.s==null?'Not scanned – tap Scan here':`Score ${Math.round(I.s)}/100 · ${I.s>=75?'Strong':I.s>=60?'Good':I.s>=45?'Fair':'Weak'}`}</div>
+   <table>
+   ${row('Water (Bhuvan)',I.lpm?I.lpm+I.lph:'No data')}
+   ${row('Typical well depth',I.wellFt?I.wellFt:'No data')}
+   ${row('First water (CGWB)',`${I.D.first_ft[0]}–${I.D.first_ft[1]} ft`)}
+   ${row('Drill to',`${I.D.drill_ft[0]}–${I.D.drill_ft[1]} ft (stop ~${I.D.stop_ft} ft if dry)`)}
+   ${I.logT?row('Your logged wells',I.logT):''}
+   ${row('Rock fracture',I.frT)}
+   ${row('Ground',I.relT)}
+   ${row('Rain catchment',I.catT)}
+   ${row('Dyke',I.dkT)}
+   ${row('Height',I.elT)}
+   ${row('Point',`${I.la.toFixed(5)}, ${I.ln.toFixed(5)}`)}</table>`;
+  document.getElementById('tap').hidden=false;document.querySelector('.lg').style.display='none';
+  if(!tapDot)tapDot=L.marker(e.latlng,{icon:L.divIcon({className:'tapdot',iconSize:[16,16]}),interactive:false}).addTo(map);else tapDot.setLatLng(e.latlng).addTo(map);});
+let tapDot=null;
+document.getElementById('tapX').onclick=()=>{document.getElementById('tap').hidden=true;document.querySelector('.lg').style.display='';if(tapDot)map.removeLayer(tapDot);};
 
 // --- GPS
 let me=null,acc=null,watch=null,follow=true;
