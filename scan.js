@@ -91,7 +91,11 @@ window.JRScan = (() => {
           if (im.d[k + 3] > 100 && r < 180 && r > g + 30 && r > b + 30)
             pts.push([fb[3] - (y + 0.5) / S * (fb[3] - fb[1]), fb[0] + (x + 0.5) / S * (fb[2] - fb[0])]);
         }
-        frImg = { url: im.blob, bounds: [[fb[1], fb[0]], [fb[3], fb[2]]] };
+        const cv = document.createElement('canvas'); cv.width = S; cv.height = S; const cg = cv.getContext('2d'), od = cg.createImageData(S, S);
+        for (let k = 0; k < S * S * 4; k += 4) { const r = im.d[k], g = im.d[k + 1], b = im.d[k + 2];
+          if (im.d[k + 3] > 100 && r < 180 && r > g + 30 && r > b + 30) { od.data[k] = 255; od.data[k + 1] = 140; od.data[k + 2] = 0; od.data[k + 3] = 255; } }
+        cg.putImageData(od, 0, 0);
+        frImg = { url: cv.toDataURL('image/png'), bounds: [[fb[1], fb[0]], [fb[3], fb[2]]] };
         LD = lats.map(la => lngs.map(ln => {
           let m = 1e9; for (const p of pts) { const d = Math.hypot((p[0] - la) * MLAT, (p[1] - ln) * mlng(la)); if (d < m) m = d; }
           return m;

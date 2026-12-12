@@ -170,7 +170,7 @@ const median=a=>{a=[...a].sort((x,y)=>x-y);const m=a.length>>1;return a.length%2
 // --- scans
 const SK='jalrekha.scans.v1';
 let SCANS=(()=>{try{return JSON.parse(localStorage.getItem(SK)||'[]')}catch(e){return[]}})();
-const saveScans=()=>{try{localStorage.setItem(SK,JSON.stringify(SCANS.slice(-8).map(x=>({...x,frImg:null}))))}catch(e){}};
+const saveScans=()=>{try{localStorage.setItem(SK,JSON.stringify(SCANS.slice(-8)))}catch(e){try{localStorage.setItem(SK,JSON.stringify(SCANS.slice(-8).map(x=>({...x,frImg:null}))))}catch(e2){}}};
 const scanLayer=L.layerGroup().addTo(map);
 function drawScans(){scanLayer.clearLayers();SCANS.forEach((x,q)=>{const Q=x.grid,h=Q.step/2;
   for(let i=0;i<Q.rows;i++)for(let j=0;j<Q.cols;j++){const la=Q.lat0+i*Q.step,ln=Q.lng0+j*Q.step;
@@ -182,7 +182,7 @@ drawScans();
 document.getElementById('bScan').onclick=async()=>{
   const c=here&&watch!=null?here:[map.getCenter().lat,map.getCenter().lng],btn=document.getElementById('bScan'),v=document.getElementById('verdict');
   btn.disabled=true;btn.textContent='Scanning…';
-  try{const x=await JRScan.run(c[0],c[1],m=>v.textContent=m);x.frImg&&(x.frImg.url=URL.createObjectURL(await (await fetch(x.frImg.url)).blob()));
+  try{const x=await JRScan.run(c[0],c[1],m=>v.textContent=m);
     SCANS.push(x);saveScans();drawScans();map.setView(c,17);
     show(c[0],c[1],'scan centre');
     const b=x.picks[0];document.getElementById('navD').textContent=`Best in this scan: spot 1, score ${b.score}. ${x.frNote}`;
