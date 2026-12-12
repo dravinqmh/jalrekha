@@ -49,12 +49,14 @@ input,select,textarea{width:100%;font-size:16px;padding:9px;border:1px solid #cc
 .lg{position:fixed;z-index:999;right:8px;top:calc(env(safe-area-inset-top) + 106px);background:#ffffffe0;border-radius:10px;padding:6px 8px;font-size:11px}
 .lg div{display:flex;align-items:center;gap:5px}.lg s{width:12px;height:12px;border-radius:3px;display:inline-block;text-decoration:none}
 .spot{background:#fff;border:3px solid var(--deep);border-radius:50%;width:26px!important;height:26px!important;display:flex;align-items:center;justify-content:center;font-weight:800;color:var(--deep);font-size:13px;margin-left:-13px!important;margin-top:-13px!important}
+.xh,#xh{position:fixed;z-index:999;left:50%;top:50%;width:34px;height:34px;margin:-17px 0 0 -17px;pointer-events:none;background:linear-gradient(#0b3d4f,#0b3d4f) center/2px 100% no-repeat,linear-gradient(#0b3d4f,#0b3d4f) center/100% 2px no-repeat;opacity:.75;filter:drop-shadow(0 0 2px #fff)}
 .me{width:18px;height:18px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 2px #1a73e855}
 #logs li{margin:6px 0;font-size:13px}
 </style>
 </head>
 <body>
 <div id="map"></div>
+<div id="xh" aria-hidden="true"></div>
 <header><div><h1>JalRekha</h1><small>Borewell spot finder · Ashti farm</small></div><span id="gps">GPS off</span></header>
 <div class="chips" id="chips"></div>
 <div class="lg"><div><s style="background:#1565c0"></s>Strong 75+</div><div><s style="background:#1b9e5a"></s>Good 60–75</div><div><s style="background:#e0a100"></s>Fair 45–60</div><div><s style="background:#d64545"></s>Weak</div><div><s style="background:#ff8c00;height:3px"></s>Fracture</div></div>
@@ -70,6 +72,8 @@ input,select,textarea{width:100%;font-size:16px;padding:9px;border:1px solid #cc
     <div class="cell"><i>Ground vs surroundings</i><b id="rel">–</b></div>
     <div class="cell"><i>Rain catchment here</i><b id="cat">–</b></div>
     <div class="cell"><i>Height (satellite)</i><b id="el">–</b></div>
+    <div class="cell"><i>Bhuvan expected yield</i><b id="zn">–</b></div>
+    <div class="cell"><i>Nearest dyke</i><b id="dk">–</b></div>
   </div>
   <div class="depth">
     <div>Expected <b>first water: <span id="d1"></span></b> · plan to <b>drill <span id="d2"></span></b></div>
@@ -111,19 +115,21 @@ input,select,textarea{width:100%;font-size:16px;padding:9px;border:1px solid #cc
   <div class="note" id="copyMsg"></div></dialog>
 
 <dialog id="dAbout"><h3 style="margin-top:0">How the score works</h3>
-  <p>Each ~30 m square of the farm gets a score out of 100 from three things:</p>
-  <ul><li><b>45% – distance to a mapped rock fracture</b> (ISRO Bhuvan lineaments, 1:50,000; position ±100 m). In Deccan basalt, borewells get water from fractures.</li>
-  <li><b>30% – low ground</b> compared with the land around it (NASA SRTM 30 m height data, smoothed).</li>
-  <li><b>25% – rain catchment</b>: how much slope drains through that point.</li></ul>
+  <p>Each ~30 m square gets a score out of 100 from four things:</p>
+  <ul><li><b>40% – distance to a mapped rock fracture</b> (ISRO Bhuvan lineaments, 1:50,000; position ±100 m). In Deccan basalt, borewells get water from fractures.</li>
+  <li><b>25% – low ground</b> compared with the land around it (NASA SRTM 30 m height data, smoothed).</li>
+  <li><b>20% – rain catchment</b>: how much slope drains through that point.</li>
+  <li><b>15% – ISRO Bhuvan's expected yield zone</b> (litres per minute and well depth, from its groundwater prospects map).</li></ul>
+  <p><b>Dykes</b> (Bhuvan, shown purple in scans): within 200 m, the uphill side gets +8 and the downhill side −8, because dykes often hold water back on their uphill side.</p>
   <p>Green crops are <b>not</b> counted: irrigated orchards look green whatever is underground.</p>
   <p><b>Depth</b> comes from CGWB's test borewells in Ashti taluka (122–200 m deep; water-bearing zones logged at 5–159 m). Logs you add within 1.5 km show their own median.</p>
-  <p><b>Scan here</b> runs the same method live for about 660 m around you (or around the map centre): ground height from Terrarium tiles (SRTM-based), fractures from ISRO Bhuvan (Maharashtra only). Scans are saved on this phone. Outside Ashti, the depth shown is the Ashti figure as a rough guide.</p>
+  <p><b>Scan here</b> runs the same method live for about 660 m around you (or around the map centre): ground height from Terrarium tiles (SRTM-based), fractures from ISRO Bhuvan (Maharashtra only). Scans use the point under the crosshair at the centre of the map, so pan anywhere first. Scans are saved on this phone. Outside Ashti, the depth shown is the Ashti figure as a rough guide.</p>
   <p>Japan's ASTER height data was checked too, but over this flat land it disagreed with SRTM (correlation 0.13), so it isn't used.</p>
   <button class="btn" onclick="this.closest('dialog').close()">Close</button></dialog>
 
 <script src="leaflet.js"></script>
-<script src="data.js?v=4"></script>
-<script src="scan.js?v=4"></script>
+<script src="data.js?v=5"></script>
+<script src="scan.js?v=5"></script>
 <script>
 {
 const J=window.JR, G=J.grid, M_LAT=110574, M_LNG=111320*Math.cos(19.01*Math.PI/180);
@@ -139,7 +145,7 @@ heat.addTo(map);
 const fr=L.layerGroup(J.lines.map(l=>L.polyline(l,{color:'#ff8c00',weight:4,opacity:.95,dashArray:'10 6'}))).addTo(map);
 const plot=L.polygon(J.plot,{color:'#fff',weight:2,fill:false,dashArray:'4 4'}).addTo(map);
 const spots=L.layerGroup(J.picks.slice(0,3).map((p,k)=>L.marker([p.lat,p.lng],{icon:L.divIcon({className:'spot',html:String.fromCharCode(65+k)})})
-  .bindPopup(`<b>Spot ${String.fromCharCode(65+k)}</b> · score ${p.score}<br>${p.fracture_m} m from fracture<br>${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`))).addTo(map);
+  .bindPopup(`<b>Spot ${String.fromCharCode(65+k)}</b> · score ${p.score}<br>${p.fracture_m} m from fracture<br>Bhuvan: ${p.zone}, wells ${p.depth}<br>${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`))).addTo(map);
 const layers=[['Score',heat],['Fractures',fr],['Spots',spots],['Plot',plot],['Bhuvan zones',bhuvanZones],['Bhuvan fractures',bhuvanFr]];
 const chips=document.getElementById('chips');
 layers.forEach(([n,l])=>{const b=document.createElement('button');b.className='chip'+(map.hasLayer(l)?' on':'');b.textContent=n;
@@ -177,13 +183,13 @@ function drawScans(){scanLayer.clearLayers();SCANS.forEach((x,q)=>{const Q=x.gri
     L.rectangle([[la-h,ln-h],[la+h,ln+h]],{stroke:false,fillColor:col(Q.score[i][j]),fillOpacity:.35,interactive:false}).addTo(scanLayer);}
   L.rectangle([[Q.lat0-h,Q.lng0-h],[Q.lat0+(Q.rows-1)*Q.step+h,Q.lng0+(Q.cols-1)*Q.step+h]],{color:'#19b3c6',weight:2,fill:false,dashArray:'6 4',interactive:false}).addTo(scanLayer);
   if(x.frImg)L.imageOverlay(x.frImg.url,x.frImg.bounds,{opacity:.9,interactive:false}).addTo(scanLayer);
-  x.picks.forEach((p,k)=>L.marker([p.lat,p.lng],{icon:L.divIcon({className:'spot',html:`${k+1}`})}).bindPopup(`<b>Scan ${q+1} · spot ${k+1}</b> · score ${p.score}<br>${p.fracture_m!=null?p.fracture_m+' m from fracture':'no fracture data'}<br>${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`).addTo(scanLayer));});}
+  x.picks.forEach((p,k)=>L.marker([p.lat,p.lng],{icon:L.divIcon({className:'spot',html:`${k+1}`})}).bindPopup(`<b>Scan ${q+1} · spot ${k+1}</b> · score ${p.score}<br>${p.fracture_m!=null?p.fracture_m+' m from fracture':'no fracture data'}<br>${p.zone?'Bhuvan: '+p.zone+', wells '+p.depth+'<br>':''}${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`).addTo(scanLayer));});}
 drawScans();
 document.getElementById('bScan').onclick=async()=>{
-  const c=here&&watch!=null?here:[map.getCenter().lat,map.getCenter().lng],btn=document.getElementById('bScan'),v=document.getElementById('verdict');
+  const c=[map.getCenter().lat,map.getCenter().lng],btn=document.getElementById('bScan'),v=document.getElementById('verdict');
   btn.disabled=true;btn.textContent='Scanning…';
   try{const x=await JRScan.run(c[0],c[1],m=>v.textContent=m);
-    SCANS.push(x);saveScans();drawScans();map.setView(c,17);
+    SCANS.push(x);saveScans();drawScans();
     show(c[0],c[1],'scan centre');
     const b=x.picks[0];document.getElementById('navD').textContent=`Best in this scan: spot 1, score ${b.score}. ${x.frNote}`;
   }catch(e){v.textContent='Scan failed: '+e.message;}
@@ -211,11 +217,16 @@ function show(la,ln,src){
   const r=bil(Q.rel,la,ln,Q);document.getElementById('rel').textContent=r==null?'–':(r<-0.8?'Lower ✓':r>0.8?'Higher ✗':'Level')+` (${r>0?'+':''}${r.toFixed(1)} m)`;
   const c=near(Q.catch,la,ln,Q);document.getElementById('cat').textContent=c==null?'–':(c>=20?'High':c>=6?'Medium':'Low')+` (${c} cells)`;
   const e=bil(Q.elev,la,ln,Q);document.getElementById('el').textContent=e==null?'–':Math.round(e)+' m';
+  const zc=sc?sc.zoneCls:J.zoneCls, dc=sc?sc.depCls:J.depCls, zi=near(Q.zone,la,ln,Q), di=near(Q.dep,la,ln,Q);
+  const ftOf=d=>d==='<30 m'?'under 100 ft':d==='30–80 m'?'100–260 ft':d==='>80 m'?'over 260 ft':'';
+  document.getElementById('zn').textContent=zi==null||zi<0?'No data':`${zc[zi]} · wells ${dc[di]}`;
+  const dd=sc?(sc.grid.dyke?near(sc.grid.dyke,la,ln,Q):null):null;
+  document.getElementById('dk').textContent=sc?(dd==null?'None within 1.3 km':dd<1000?Math.round(dd)+' m':'>1 km'):'None within ~1.6 km';
   // depth
   const D=J.depth, near15=getLogs().filter(o=>o.water&&dist(la,ln,o.lat,o.lng)<1500).map(o=>+o.water);
   document.getElementById('d1').textContent=`${D.first_ft[0]}–${D.first_ft[1]} ft`;
   document.getElementById('d2').textContent=`${D.drill_ft[0]}–${D.drill_ft[1]} ft`;
-  document.getElementById('dnote').textContent=(near15.length?`Your ${near15.length} logged well(s) within 1.5 km: water at ${Math.round(median(near15))} ft (median). `:'')+
+  document.getElementById('dnote').textContent=(zi!=null&&zi>=0?`Bhuvan rates this zone ${zc[zi]} from wells ${dc[di]} deep (${ftOf(dc[di])}). `:'')+(near15.length?`Your ${near15.length} logged well(s) within 1.5 km: water at ${Math.round(median(near15))} ft (median). `:'')+
     `If still dry by about ${D.stop_ft} ft, stop. Top ${D.weathered_ft[0]}–${D.weathered_ft[1]} ft is weathered rock needing casing. `+(dist(la,ln,19.0117,75.1412)<8000?'Estimate from CGWB Ashti test bores.':'Ashti (CGWB) figures shown as a guide for Deccan basalt – check this taluka\'s CGWB report or local bores.');
   nav();
 }

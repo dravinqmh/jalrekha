@@ -6,6 +6,11 @@ window.JRScan = (() => {
   const FR_PAD = 0.012;                          // look for fractures 1.3 km around
   const MLAT = 110574;
   const mlng = la => 111320 * Math.cos(la * Math.PI / 180);
+  // Bhuvan groundwater prospects legend (line colour = expected yield; hatch direction = well depth)
+  const CLS = [['>800 L/min',[179,0,255],1],['400–800 L/min',[77,84,255],.9],['200–400 L/min',[0,255,255],.8],['100–200 L/min',[0,255,0],.65],
+    ['50–100 L/min',[255,255,77],.5],['30–50 L/min',[255,166,0],.35],['20–30 L/min',[165,42,42],.25],['10–20 L/min',[255,192,203],.15],
+    ['Valley portions only (hills/plateaus)',[255,13,51],.1],['No yield',[255,0,0],0]];
+  const DEP = ['<30 m','30–80 m','>80 m'];
   const inMH = (la, ln) => la > 15.6 && la < 22.1 && ln > 72.6 && ln < 80.9;
 
   async function img(url) {
@@ -79,21 +84,25 @@ window.JRScan = (() => {
     }
     const twi = acc.map((r, i) => r.map((v, j) => Math.log(v * dx / Math.max(slope[i][j], 0.005))));
     // fractures from Bhuvan
-    let LD = null, frImg = null, frNote = '';
+    let LD = null, frImg = null, frNote = '', dykes = [], ZN = null, DPc = null, DD = null;
     const fb = [ln0 - FR_PAD, la0 - FR_PAD, ln0 + FR_PAD, la0 + FR_PAD];
     if (inMH(la0, ln0)) {
       onStep('Getting ISRO Bhuvan fracture map…');
       try {
         const S = 512, im = await img(`${PROXY}?state=MH&kind=STRU1&size=${S}&bbox=${fb.join(',')}`);
-        const pts = [];
+        const pts = [], dk = [];
+        const toLL = (x, y) => [fb[3] - (y + 0.5) / S * (fb[3] - fb[1]), fb[0] + (x + 0.5) / S * (fb[2] - fb[0])];
         for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
           const k = (y * S + x) * 4, r = im.d[k], g = im.d[k + 1], b = im.d[k + 2];
-          if (im.d[k + 3] > 100 && r < 180 && r > g + 30 && r > b + 30)
-            pts.push([fb[3] - (y + 0.5) / S * (fb[3] - fb[1]), fb[0] + (x + 0.5) / S * (fb[2] - fb[0])]);
+          if (im.d[k + 3] < 100) continue;
+          if (r < 180 && r > g + 30 && r > b + 30) pts.push(toLL(x, y));
+          else if (r > 200 && g < 90 && b < 90) dk.push(toLL(x, y));
         }
+        dykes = dk;
         const cv = document.createElement('canvas'); cv.width = S; cv.height = S; const cg = cv.getContext('2d'), od = cg.createImageData(S, S);
         for (let k = 0; k < S * S * 4; k += 4) { const r = im.d[k], g = im.d[k + 1], b = im.d[k + 2];
-          if (im.d[k + 3] > 100 && r < 180 && r > g + 30 && r > b + 30) { od.data[k] = 255; od.data[k + 1] = 140; od.data[k + 2] = 0; od.data[k + 3] = 255; } }
+          if (im.d[k + 3] > 100 && r < 180 && r > g + 30 && r > b + 30) { od.data[k] = 255; od.data[k + 1] = 140; od.data[k + 2] = 0; od.data[k + 3] = 255; }
+          else if (im.d[k + 3] > 100 && r > 200 && g < 90 && b < 90) { od.data[k] = 200; od.data[k + 1] = 0; od.data[k + 2] = 200; od.data[k + 3] = 255; } }
         cg.putImageData(od, 0, 0);
         frImg = { url: cv.toDataURL('image/png'), bounds: [[fb[1], fb[0]], [fb[3], fb[2]]] };
         LD = lats.map(la => lngs.map(ln => {
@@ -102,12 +111,43 @@ window.JRScan = (() => {
         }));
         frNote = pts.length ? '' : 'No mapped fractures within 1.3 km.';
       } catch (e) { frNote = 'Bhuvan fracture map did not load (' + e.message + ').'; }
+      onStep('Getting ISRO Bhuvan yield zones…');
+      try {
+        const S = 512, zb = [ln0 - 0.004, la0 - 0.004, ln0 + 0.004, la0 + 0.004];
+        const zi = await img(`${PROXY}?state=MH&kind=LGEOM&size=${S}&bbox=${zb.join(',')}`);
+        const near = new Int8Array(S * S).fill(-1);
+        for (let p = 0; p < S * S; p++) { const k = p * 4, r = zi.d[k], g = zi.d[k + 1], b = zi.d[k + 2];
+          if (zi.d[k + 3] < 100 || Math.max(r, g, b) - Math.min(r, g, b) <= 50) continue;
+          let bi = -1, bd = 45 * 45; CLS.forEach((c, i) => { const d = (r - c[1][0]) ** 2 + (g - c[1][1]) ** 2 + (b - c[1][2]) ** 2; if (d < bd) { bd = d; bi = i; } });
+          near[p] = bi; }
+        ZN = lats.map(() => lngs.map(() => -1)); DPc = lats.map(() => lngs.map(() => 1));
+        lats.forEach((la, i) => lngs.forEach((ln, j) => {
+          const cx = Math.floor((ln - zb[0]) / (zb[2] - zb[0]) * S), cy = Math.floor((zb[3] - la) / (zb[3] - zb[1]) * S), R = 9, cnt = new Array(CLS.length).fill(0);
+          for (let y = cy - R; y <= cy + R; y++) for (let x = cx - R; x <= cx + R; x++) if (x >= 0 && y >= 0 && x < S && y < S && near[y * S + x] >= 0) cnt[near[y * S + x]]++;
+          const best = cnt.indexOf(Math.max(...cnt)); if (cnt[best] === 0) return; ZN[i][j] = best;
+          let h = 0, v = 0; const on = (x, y) => x >= 0 && y >= 0 && x < S && y < S && near[y * S + x] === best;
+          for (let y = cy - R; y <= cy + R; y++) for (let x = cx - R; x <= cx + R; x++) if (on(x, y)) { if (on(x + 1, y)) h++; if (on(x, y + 1)) v++; }
+          DPc[i][j] = h > 1.5 * v + 5 ? 0 : v > 1.5 * h + 5 ? 2 : 1;
+        }));
+      } catch (e) { frNote += ' Yield zones did not load.'; }
+      if (dykes.length) DD = lats.map(la => lngs.map(ln => { let m = 1e9, mp = null; for (const p of dykes) { const d = Math.hypot((p[0] - la) * MLAT, (p[1] - ln) * mlng(la)); if (d < m) { m = d; mp = p; } } return [m, mp]; }));
     } else frNote = 'Bhuvan fracture data is only wired up for Maharashtra.';
     // score: same weights as the farm analysis
     const fLow = norm(tpi).map(r => r.map(v => 1 - v)), fTwi = norm(twi);
+    // dyke: within 200 m, uphill side +8, downhill side -8 (dykes often dam groundwater on their uphill side)
+    const dykeAdj = (i, j) => {
+      if (!DD || DD[i][j][0] > 200) return 0;
+      const p = DD[i][j][1], fi = Math.round((p[0] - lats[0]) / STEP), fj = Math.round((p[1] - lngs[0]) / STEP);
+      const zd = (fi >= 0 && fj >= 0 && fi < H && fj < W) ? Zs[fi][fj] : null;
+      return zd == null ? 0 : Zs[i][j] > zd + 0.5 ? 8 : Zs[i][j] < zd - 0.5 ? -8 : 0;
+    };
     const score = lats.map((_, i) => lngs.map((_, j) => {
-      const fl = LD ? Math.exp(-LD[i][j] / 150) : null;
-      return Math.round(fl == null ? 100 * (0.55 * fLow[i][j] + 0.45 * fTwi[i][j]) : 100 * (0.45 * fl + 0.30 * fLow[i][j] + 0.25 * fTwi[i][j]));
+      const fl = LD ? Math.exp(-LD[i][j] / 150) : null, fz = ZN && ZN[i][j] >= 0 ? CLS[ZN[i][j]][2] : null;
+      let s;
+      if (fl == null) s = 100 * (0.55 * fLow[i][j] + 0.45 * fTwi[i][j]);
+      else if (fz == null) s = 100 * (0.45 * fl + 0.30 * fLow[i][j] + 0.25 * fTwi[i][j]);
+      else s = 100 * (0.40 * fl + 0.25 * fLow[i][j] + 0.20 * fTwi[i][j] + 0.15 * fz);
+      return Math.max(0, Math.min(100, Math.round(s + dykeAdj(i, j))));
     }));
     // top 3 spots, at least 70 m apart, not on the outer ring of cells
     const cand = []; for (let i = 1; i < H - 1; i++) for (let j = 1; j < W - 1; j++) cand.push([score[i][j], i, j]);
@@ -115,13 +155,14 @@ window.JRScan = (() => {
     const picks = [];
     for (const [s, i, j] of cand) {
       if (picks.every(p => Math.hypot((p.lat - lats[i]) * MLAT, (p.lng - lngs[j]) * mlng(la0)) > 70))
-        picks.push({ lat: lats[i], lng: lngs[j], score: s, fracture_m: LD ? Math.round(LD[i][j]) : null });
+        picks.push({ lat: lats[i], lng: lngs[j], score: s, fracture_m: LD ? Math.round(LD[i][j]) : null, zone: ZN && ZN[i][j] >= 0 ? CLS[ZN[i][j]][0] : null, depth: DPc ? DEP[DPc[i][j]] : null });
       if (picks.length === 3) break;
     }
     return {
       id: Date.now(), center: [la0, ln0], when: new Date().toLocaleString(), frNote, frImg, hasFr: !!LD,
       grid: { lat0: lats[0], lng0: lngs[0], step: STEP, rows: H, cols: W, score,
-        elev: Zs.map(r => r.map(v => +v.toFixed(1))), rel: tpi.map(r => r.map(v => +v.toFixed(1))), catch: acc, fr: LD && LD.map(r => r.map(Math.round)) },
+        elev: Zs.map(r => r.map(v => +v.toFixed(1))), rel: tpi.map(r => r.map(v => +v.toFixed(1))), catch: acc, fr: LD && LD.map(r => r.map(Math.round)), zone: ZN, dep: DPc, dyke: DD && DD.map(r => r.map(v => Math.round(v[0]))) },
+      zoneCls: CLS.map(c => c[0]), depCls: DEP, nDyke: dykes.length,
       picks
     };
   }
