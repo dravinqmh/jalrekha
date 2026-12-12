@@ -23,6 +23,8 @@ svg text{font-family:inherit}
 canvas{display:block;width:100%;height:auto;border-radius:12px}
 .legend{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;margin-top:6px}.legend span{display:inline-flex;align-items:center;gap:4px}.legend i{width:12px;height:12px;border-radius:3px;display:inline-block}
 table{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}td,th{padding:5px 6px;border-bottom:1px solid #e3ecf0;text-align:left}th{color:var(--mute);font-weight:600}
+@media print{header,nav,section{display:none!important}#vrep{display:block!important;padding:0}#vrep>h2,#vrep>.lead,#vrep>.row{display:none!important}#report{box-shadow:none}body{background:#fff}}
+.wt{display:grid;grid-template-columns:8.5em 1fr 3em;gap:8px;align-items:center;font-size:14px;margin-top:6px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head>
 <body>
@@ -33,6 +35,11 @@ table{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}td,th{pa
   <button data-t="vrad">Spot fingerprints</button>
   <button data-t="vcer">Certainty map</button>
   <button data-t="vsnd">Water sound</button>
+  <button data-t="vwt">Weights</button>
+  <button data-t="vrain">Rain flow</button>
+  <button data-t="vdrill">Drill sim</button>
+  <button data-t="vrep">Survey report</button>
+  <button data-t="var">Camera arrow</button>
 </nav>
 
 <section id="v3d" class="on">
@@ -76,8 +83,51 @@ table{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}td,th{pa
   <p class="note">On Android the phone also buzzes on each click. On iPhone, turn the silent switch off to hear it.</p>
 </section>
 
+<section id="vwt">
+  <h2>Weight playground</h2>
+  <p class="lead">Change how much each factor counts and watch the map and the ranking update. If A stays near the top whatever you choose, the pick is solid.</p>
+  <div class="card"><canvas id="wtc" width="720" height="640"></canvas></div>
+  <div id="wtS"></div>
+  <div class="row"><button id="wtReset">Reset to app weights</button></div>
+  <table id="wtT"></table>
+</section>
+
+<section id="vrain">
+  <h2>Where the rain goes</h2>
+  <p class="lead">Each blue dot is a raindrop running downhill over the satellite height data. Bright pools show where water gathers and soaks in, the recharge that feeds a borewell.</p>
+  <div class="card"><canvas id="rainc" width="720" height="640"></canvas></div>
+  <div class="row"><button id="rainGo">Make it rain</button><button id="rainClr">Clear pools</button><span id="rainV"></span></div>
+</section>
+
+<section id="vdrill">
+  <h2>Drill simulator</h2>
+  <p class="lead">Pick a spot, then drag the depth. See which layers the bit passes and the estimated chance of having hit water by that depth.</p>
+  <div class="row"><select id="drSpot"></select></div>
+  <div class="row"><label for="drD">Depth</label><input id="drD" type="range" min="0" max="550" value="0" step="5"><b id="drDv">0 ft</b></div>
+  <div class="card"><svg id="drill" viewBox="0 0 700 600" width="100%"></svg></div>
+  <p class="note" id="drNote"></p>
+</section>
+
+<section id="vrep">
+  <h2>Report for the surveyor</h2>
+  <p class="lead">One page to send to the resistivity surveyor or driller: where to run the survey lines, exact coordinates and expected depths.</p>
+  <div class="row"><button id="repPrint">Print / save PDF</button><button id="repPng">Save map image</button><button id="repWa">Copy for WhatsApp</button><span id="repMsg" class="note"></span></div>
+  <div class="card" id="report" style="margin-top:8px"></div>
+</section>
+
+<section id="var">
+  <h2>Camera arrow</h2>
+  <p class="lead">Use this standing on the farm. Point the phone ahead: an arrow and distance lead you to the spot you choose. Needs camera, location and motion access.</p>
+  <div class="row"><select id="arSpot"></select><button id="arGo">Start camera</button></div>
+  <div id="arBox" style="position:relative;margin-top:8px;border-radius:14px;overflow:hidden;background:#0b3d4f;aspect-ratio:3/4">
+    <video id="arV" playsinline muted autoplay style="width:100%;height:100%;object-fit:cover;display:block"></video>
+    <canvas id="arC" style="position:absolute;inset:0;width:100%;height:100%"></canvas>
+  </div>
+  <p class="note" id="arNote">Waiting to start.</p>
+</section>
+
 <script src="data.js?v=10"></script>
 <script src="vendor/three.min.js"></script>
 <script src="vendor/OrbitControls.js"></script>
-<script src="lab.js?v=1"></script>
+<script src="lab.js?v=3"></script>
 </body></html>

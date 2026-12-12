@@ -59,7 +59,7 @@ document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === b.dataset.t));
   init(b.dataset.t);
 });
-function init(t) { if (inited[t]) return; inited[t] = 1; ({ v3d: init3d, vsec: drawSec, vrad: drawRadar, vcer: drawCert, vsnd: initSound })[t](); }
+function init(t) { if (inited[t]) return; inited[t] = 1; ({ v3d: init3d, vsec: drawSec, vrad: drawRadar, vcer: drawCert, vsnd: initSound, vwt: initWt, vrain: initRain, vdrill: initDrill, vrep: initReport, var: initAR })[t](); }
 
 // ---------- 1. 3D land
 let three = null;
@@ -202,7 +202,7 @@ function mapCanvas(cv, valueColor, extra) {
   g.setLineDash([5, 5]); g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.beginPath(); J.plot.forEach((p, k) => { const [x, y] = P(...p); k ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); g.stroke(); g.setLineDash([]);
   SPOTS.forEach(s => { const [x, y] = P(s.lat, s.lng); g.fillStyle = '#fff'; g.strokeStyle = s.c; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 14, 0, 7); g.fill(); g.stroke(); g.fillStyle = '#10202a'; g.font = 'bold 13px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(s.n, x, y + 1); });
   if (extra) extra(g, P);
-  return { toLL: (px, py) => [G.lat0 + ((oy + hm * sc - py) / (ST * MLAT * sc) - .5) * ST, G.lng0 + ((px - ox) / (ST * MLNG * sc) - .5) * ST] };
+  return { P, toLL: (px, py) => [G.lat0 + ((oy + hm * sc - py) / (ST * MLAT * sc) - .5) * ST, G.lng0 + ((px - ox) / (ST * MLNG * sc) - .5) * ST] };
 }
 
 // ---------- 4. Certainty
@@ -240,6 +240,204 @@ function initSound() {
     try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) { document.getElementById('sndV').textContent = 'Sound is not available here.'; return; }
     btn.textContent = 'Stop sound'; tick();
   };
+}
+
+// ---------- helpers shared by the new views
+const rgbS = a => `rgb(${a.join(',')})`;
+const frCell = CX.map((x, k) => Math.exp(-frD(x, CY[k]) / 150));
+const bearingTo = (la1, ln1, la2, ln2) => (Math.atan2((ln2 - ln1) * MLNG, (la2 - la1) * MLAT) * 180 / Math.PI + 360) % 360;
+const distM = (la1, ln1, la2, ln2) => Math.hypot((ln2 - ln1) * MLNG, (la2 - la1) * MLAT);
+const dirName = b => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(b / 45) % 8];
+const spotName = s => s.lab || 'Spot ' + s.n;
+function fillSpotSelect(id) { const sel = document.getElementById(id); sel.innerHTML = SPOTS.map((s, i) => `<option value="${i}">${spotName(s)}</option>`).join(''); return sel; }
+
+// ---------- 6. Weight playground
+let WT = [40, 25, 20, 15];
+const FAC = ['Fracture', 'Low ground', 'Rain catchment', 'Bhuvan yield'];
+function scoreW(w) { const t = w.reduce((a, b) => a + b, 0) || 1; return CX.map((_, k) => 100 * (w[0] * frCell[k] + w[1] * fLow[k] + w[2] * fCat[k] + w[3] * fZone[k]) / t); }
+function drawWt() {
+  const sc = scoreW(WT); mapCanvas(document.getElementById('wtc'), k => rgbS(ramp(sc[k])));
+  const plotSc = sc.filter((_, k) => inPlot[k]);
+  const rows = SPOTS.map(s => { const v = sc[cellOf(s.lat, s.lng)], pct = Math.round(100 * plotSc.filter(x => x < v).length / plotSc.length); return { s, v, pct }; }).sort((a, b) => b.v - a.v);
+  document.getElementById('wtT').innerHTML = '<tr><th>Rank</th><th>Point</th><th>Score</th><th>Better than</th></tr>' +
+    rows.map((r, i) => `<tr><td>${i + 1}</td><td><b style="color:${r.s.c}">${spotName(r.s)}</b>${inside(...xy(r.s.lat, r.s.lng)) ? '' : ' <span class="note">(not your land)</span>'}</td><td>${Math.round(r.v)}</td><td>${r.pct}% of your plot</td></tr>`).join('');
+}
+function initWt() {
+  const box = document.getElementById('wtS');
+  box.innerHTML = FAC.map((f, i) => `<div class="wt"><label for="w${i}">${f}</label><input id="w${i}" type="range" min="0" max="100" value="${WT[i]}"><b id="wv${i}"></b></div>`).join('');
+  const upd = () => { const t = WT.reduce((a, b) => a + b, 0) || 1; WT.forEach((w, i) => document.getElementById('wv' + i).textContent = Math.round(100 * w / t) + '%'); drawWt(); };
+  FAC.forEach((_, i) => document.getElementById('w' + i).oninput = e => { WT[i] = +e.target.value; upd(); });
+  document.getElementById('wtReset').onclick = () => { WT = [40, 25, 20, 15]; FAC.forEach((_, i) => document.getElementById('w' + i).value = WT[i]); upd(); };
+  upd();
+}
+
+// ---------- 7. Rain flow
+function initRain() {
+  const cv = document.getElementById('rainc'), g = cv.getContext('2d');
+  const base = document.createElement('canvas'); base.width = cv.width; base.height = cv.height;
+  const past = s => `rgb(${ramp(s).map(c => Math.round(c * .45 + 255 * .55)).join(',')})`;
+  const M = mapCanvas(base, (k, i, j) => past(G.score[i][j]));
+  const E = G.elev, gx = [], gy = [];
+  for (let i = 0; i < R; i++) { gx.push([]); gy.push([]); for (let j = 0; j < C; j++) {
+    gx[i].push((E[i][Math.min(C - 1, j + 1)] - E[i][Math.max(0, j - 1)]) / ((Math.min(C - 1, j + 1) - Math.max(0, j - 1)) * ST * MLNG));
+    gy[i].push((E[Math.min(R - 1, i + 1)][j] - E[Math.max(0, i - 1)][j]) / ((Math.min(R - 1, i + 1) - Math.max(0, i - 1)) * ST * MLAT)); } }
+  const pool = new Float32Array(R * C); let parts = [], running = false, frames = 0, anim = null;
+  const spawn = () => ({ i: Math.random() * (R - 1), j: Math.random() * (C - 1), life: 0, tr: [] });
+  function step() {
+    g.drawImage(base, 0, 0);
+    // pools
+    for (let i = 0; i < R; i++) for (let j = 0; j < C; j++) { const v = pool[i * C + j]; if (v < 2) continue; const [x, y] = M.P(G.lat0 + i * ST, G.lng0 + j * ST);
+      g.fillStyle = `rgba(0,110,220,${Math.min(.75, .15 + v / 400)})`; g.beginPath(); g.arc(x, y, Math.min(26, 3 + Math.sqrt(v) * 1.2), 0, 7); g.fill(); }
+    g.lineWidth = 1.4; g.strokeStyle = 'rgba(10,90,200,.55)';
+    for (const p of parts) {
+      const la = G.lat0 + p.i * ST, ln = G.lng0 + p.j * ST, ax = bil(gx, la, ln), ay = bil(gy, la, ln);
+      const m = Math.hypot(ax ?? 0, ay ?? 0);
+      if (ax == null || m < 0.0015 || p.life > 400) { const ci = Math.round(p.i), cj = Math.round(p.j); if (ci >= 0 && cj >= 0 && ci < R && cj < C) pool[ci * C + cj]++; Object.assign(p, spawn()); continue; }
+      p.j -= ax / m * 0.06 + (Math.random() - .5) * 0.01; p.i -= ay / m * 0.06 + (Math.random() - .5) * 0.01; p.life++;
+      if (p.i < 0 || p.j < 0 || p.i > R - 1 || p.j > C - 1) { Object.assign(p, spawn()); continue; }
+      const [x, y] = M.P(G.lat0 + p.i * ST, G.lng0 + p.j * ST); p.tr.push([x, y]); if (p.tr.length > 7) p.tr.shift();
+      if (p.tr.length > 1) { g.beginPath(); g.moveTo(...p.tr[0]); p.tr.forEach(q => g.lineTo(...q)); g.stroke(); }
+    }
+    // spots on top
+    SPOTS.forEach(s => { const [x, y] = M.P(s.lat, s.lng); g.fillStyle = '#fff'; g.strokeStyle = s.c; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 14, 0, 7); g.fill(); g.stroke(); g.fillStyle = '#10202a'; g.font = 'bold 13px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(s.n, x, y + 1); });
+    frames++; document.getElementById('rainV').textContent = running ? `${Math.round(frames / 6)} s of rain` : '';
+    if (running && frames < 1500) anim = requestAnimationFrame(step); else stop();
+  }
+  const btn = document.getElementById('rainGo');
+  function stop() { running = false; cancelAnimationFrame(anim); btn.textContent = 'Make it rain'; }
+  btn.onclick = () => { if (running) { stop(); return; } running = true; btn.textContent = 'Stop rain'; frames = 0; parts = Array.from({ length: 900 }, spawn); step(); };
+  document.getElementById('rainClr').onclick = () => { pool.fill(0); if (!running) { g.drawImage(base, 0, 0); } };
+  g.drawImage(base, 0, 0);
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { parts = Array.from({ length: 900 }, spawn); running = true; for (let k = 0; k < 400; k++) { for (const p of parts) { const la = G.lat0 + p.i * ST, ln = G.lng0 + p.j * ST, ax = bil(gx, la, ln), ay = bil(gy, la, ln), m = Math.hypot(ax ?? 0, ay ?? 0); if (ax == null || m < .0015) { const ci = Math.round(p.i), cj = Math.round(p.j); if (ci >= 0 && cj >= 0 && ci < R && cj < C) pool[ci * C + cj]++; Object.assign(p, spawn()); continue; } p.j -= ax / m * .06; p.i -= ay / m * .06; if (p.i < 0 || p.j < 0 || p.i > R - 1 || p.j > C - 1) Object.assign(p, spawn()); } } running = false; parts = []; step(); }
+}
+
+// ---------- 8. Drill simulator
+const LAY = [[0, 16, '#c9a27e', 'Soil + weathered rock', 'w'], [16, 130, '#a7a7a7', 'Massive basalt', ''], [130, 175, '#58b4d6', 'Flow top 1 (porous)', 'f1'], [175, 245, '#a7a7a7', 'Massive basalt', ''],
+  [245, 290, '#7fc6e0', 'Flow top 2 (porous)', 'f2'], [290, 400, '#a7a7a7', 'Massive basalt', ''], [400, 430, '#b9dcea', 'Flow top 3 (deeper)', 'f3'], [430, 550, '#a7a7a7', 'Massive basalt', '']];
+function drillModel(s) {
+  const f = factorsAt(s), sc = f.score / 100;
+  let q = Math.min(.6, Math.max(.08, .08 + .4 * sc)); if (f.dist < 50) q = Math.min(.65, q * 1.15);
+  const p = { w: .08, f1: q, f2: q * .9, f3: q * .6 };
+  const curve = d => 1 - LAY.reduce((acc, [a, b, , , k]) => { if (!k) return acc; const frac = Math.max(0, Math.min(1, (d - a) / (b - a))); return acc * (1 - p[k] * frac); }, 1);
+  return { curve, f };
+}
+function logsCurve(s) {
+  let L = []; try { L = JSON.parse(localStorage.getItem('jalrekha.logs.v1') || '[]'); } catch (e) { }
+  L = L.filter(o => distM(s.lat, s.lng, +o.lat, +o.lng) < 1500 && (o.water || o.depth));
+  if (L.length < 3) return null;
+  return { n: L.length, curve: d => L.filter(o => o.water && +o.water <= d).length / L.length };
+}
+function initDrill() { const sel = fillSpotSelect('drSpot'); sel.onchange = drawDrill; const r = document.getElementById('drD'); r.oninput = drawDrill; r.value = 300; drawDrill(); }
+function drawDrill() {
+  const svg = document.getElementById('drill'); svg.innerHTML = '';
+  const s = SPOTS[+document.getElementById('drSpot').value], d = +document.getElementById('drD').value; document.getElementById('drDv').textContent = d + ' ft';
+  const { curve, f } = drillModel(s), lc = logsCurve(s);
+  const Y = ft => 40 + ft / 550 * 530, X0 = 60, X1 = 200, CX0 = 270, CX1 = 670, Xc = p => CX0 + p * (CX1 - CX0);
+  svg.appendChild(el('text', { x: X0, y: 24, 'font-size': 14, 'font-weight': 800 }, `${spotName(s)} · score ${f.score}`));
+  LAY.forEach(([a, b, c, t]) => { const passed = d >= b ? 1 : d > a ? .5 : 0; svg.appendChild(el('rect', { x: X0, y: Y(a), width: X1 - X0, height: Y(b) - Y(a), fill: c, opacity: passed ? 1 : .45 })); if (Y(b) - Y(a) > 16) svg.appendChild(el('text', { x: X0 + 6, y: (Y(a) + Y(b)) / 2 + 4, 'font-size': 11 }, t)); });
+  [0, 100, 200, 300, 400, 500].forEach(ft => svg.appendChild(el('text', { x: X0 - 6, y: Y(ft) + 4, 'font-size': 11, 'text-anchor': 'end' }, ft + ' ft')));
+  svg.appendChild(el('rect', { x: X1 - 22, y: Y(0), width: 14, height: Math.max(0, Y(d) - Y(0)), fill: '#fff', stroke: '#10202a', 'stroke-width': 1.5 }));
+  svg.appendChild(el('polygon', { points: `${X1 - 24},${Y(d)} ${X1 - 6},${Y(d)} ${X1 - 15},${Y(d) + 16}`, fill: '#10202a' }));
+  // chance curve
+  [0, .25, .5, .75, 1].forEach(p => { svg.appendChild(el('line', { x1: Xc(p), x2: Xc(p), y1: Y(0), y2: Y(550), stroke: '#e3ecf0' })); svg.appendChild(el('text', { x: Xc(p), y: Y(550) + 18, 'font-size': 11, 'text-anchor': 'middle', fill: '#5b6b75' }, Math.round(p * 100) + '%')); });
+  svg.appendChild(el('text', { x: (CX0 + CX1) / 2, y: 24, 'font-size': 13, 'font-weight': 700, 'text-anchor': 'middle' }, 'Chance of having hit water by this depth'));
+  const path = c => { let p = ''; for (let ft = 0; ft <= 550; ft += 5) p += (ft ? 'L' : 'M') + Xc(c(ft)).toFixed(1) + ',' + Y(ft).toFixed(1); return p; };
+  svg.appendChild(el('path', { d: path(curve), fill: 'none', stroke: '#1565c0', 'stroke-width': 3 }));
+  if (lc) svg.appendChild(el('path', { d: path(lc.curve), fill: 'none', stroke: '#e65100', 'stroke-width': 3, 'stroke-dasharray': '7 5' }));
+  svg.appendChild(el('rect', { x: CX1 - 6, y: Y(100), width: 6, height: Y(260) - Y(100), fill: '#0b3d4f' })); svg.appendChild(el('text', { x: CX1 - 10, y: Y(100) - 4, 'font-size': 10, 'text-anchor': 'end', fill: '#0b3d4f' }, 'Bhuvan wells'));
+  svg.appendChild(el('line', { x1: X0, x2: CX1, y1: Y(d), y2: Y(d), stroke: '#10202a', 'stroke-dasharray': '4 4' }));
+  const pm = curve(d), pl = lc ? lc.curve(d) : null;
+  svg.appendChild(el('circle', { cx: Xc(pm), cy: Y(d), r: 7, fill: '#1565c0', stroke: '#fff', 'stroke-width': 2 }));
+  const lab = `${Math.round(pm * 100)}% (model)` + (pl != null ? ` · ${Math.round(pl * 100)}% (your logged wells)` : '');
+  svg.appendChild(el('text', { x: Math.min(Xc(pm) + 10, CX1 - 4), y: Y(d) - 10, 'font-size': 13, 'font-weight': 800, 'text-anchor': Xc(pm) > 520 ? 'end' : 'start', stroke: '#fff', 'stroke-width': 4, 'paint-order': 'stroke' }, lab));
+  const passed = LAY.filter(([a, , , , k]) => k && d > a).map(l => l[3]);
+  document.getElementById('drNote').textContent = (passed.length ? `By ${d} ft the bit has entered: ${passed.join(', ')}. ` : 'Start drilling: drag the depth slider. ') +
+    'Blue line: an illustrative model built from CGWB Ashti depths and this spot\'s score; it is not a measured probability. ' + (lc ? `Orange dashed: your ${lc.n} logged wells within 1.5 km.` : 'Log 3 or more nearby wells and an orange line from real wells appears.');
+}
+
+// ---------- 9. Surveyor report
+function surveyLines() {
+  return [SPOTS[0], SPOTS[1]].map(s => {
+    const P = xy(s.lat, s.lng); let near = SEG[0], nd = 1e9; for (const g of SEG) { const d = segD(P, g[0], g[1]); if (d < nd) { nd = d; near = g; } }
+    let u = [near[1][0] - near[0][0], near[1][1] - near[0][1]]; const n = Math.hypot(...u); u = [u[0] / n, u[1] / n]; let v = [-u[1], u[0]]; if (v[1] < 0) v = [-v[0], -v[1]];
+    return { s, a: ll(P[0] - 100 * v[0], P[1] - 100 * v[1]), b: ll(P[0] + 100 * v[0], P[1] + 100 * v[1]), brg: Math.round(bearingTo(...ll(P[0] - 100 * v[0], P[1] - 100 * v[1]), ...ll(P[0] + 100 * v[0], P[1] + 100 * v[1]))) };
+  });
+}
+const gm = (la, ln) => `https://maps.google.com/?q=${la.toFixed(6)},${ln.toFixed(6)}`;
+function initReport() {
+  const SL = surveyLines(), cv = document.createElement('canvas'); cv.width = 900; cv.height = 800;
+  mapCanvas(cv, (k, i, j) => rgbS(ramp(G.score[i][j]).map(c => Math.round(c * .55 + 255 * .45))), (g, P) => {
+    SL.forEach((l, i) => { const [x1, y1] = P(...l.a), [x2, y2] = P(...l.b); g.strokeStyle = '#10202a'; g.lineWidth = 4; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+      g.fillStyle = '#10202a'; g.font = 'bold 16px sans-serif'; g.textAlign = 'left'; g.fillText(`Survey line ${i + 1}`, x2 + 8, y2); });
+    g.fillStyle = '#10202a'; g.font = 'bold 15px sans-serif'; g.textAlign = 'left'; g.fillText('N ↑', 14, 22);
+  });
+  const img = cv.toDataURL('image/png'); window._repImg = img;
+  const spotRows = SPOTS.map(s => { const f = factorsAt(s); const zi = G.zone ? G.zone[Math.round((s.lat - G.lat0) / ST)][Math.round((s.lng - G.lng0) / ST)] : null;
+    return `<tr><td><b>${spotName(s)}</b></td><td><a href="${gm(s.lat, s.lng)}">${s.lat.toFixed(6)}, ${s.lng.toFixed(6)}</a></td><td>${f.score}</td><td>${f.dist} m</td><td>${zi != null && J.zoneCls ? J.zoneCls[zi] : '–'}</td><td>${inside(...xy(s.lat, s.lng)) ? 'Yes' : 'No'}</td></tr>`; }).join('');
+  const lineRows = SL.map((l, i) => `<tr><td><b>Line ${i + 1}</b> (through ${spotName(l.s)})</td><td><a href="${gm(...l.a)}">${l.a[0].toFixed(6)}, ${l.a[1].toFixed(6)}</a></td><td><a href="${gm(...l.b)}">${l.b[0].toFixed(6)}, ${l.b[1].toFixed(6)}</a></td><td>${l.brg}° (${dirName(l.brg)})</td></tr>`).join('');
+  const today = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  document.getElementById('report').innerHTML = `
+  <h2 style="margin:0">Borewell survey brief</h2>
+  <p class="note" style="margin:2px 0 8px">Farm by the Hanuman Temple, Ashti taluka, Beed · ${today} · prepared with JalRekha</p>
+  <p><b>Ask:</b> run 2D resistivity (or VES every 10 m) along the two lines below, across the mapped fracture, to about 150 m depth (500 ft). VLF-EM along the same lines is welcome. Mark the strongest fractured or weathered zone on each line.</p>
+  <img src="${img}" alt="Map of the plot with score colours, fracture and survey lines" style="width:100%;border-radius:10px">
+  <h3 style="margin:10px 0 4px">Survey lines (200 m each, 100 m either side of the spot)</h3>
+  <table><tr><th>Line</th><th>Start</th><th>End</th><th>Direction</th></tr>${lineRows}</table>
+  <h3 style="margin:10px 0 4px">Candidate points</h3>
+  <table><tr><th>Point</th><th>Coordinates</th><th>Score</th><th>To fracture</th><th>Bhuvan yield</th><th>Our land</th></tr>${spotRows}</table>
+  <h3 style="margin:10px 0 4px">Expected depths</h3>
+  <ul style="margin:4px 0 0 18px;padding:0;font-size:14px"><li>Weathered rock 7–16 ft (case it).</li><li>Bhuvan: wells 100–260 ft yield 50–100 L/min in this zone.</li><li>CGWB Ashti test bores: first water usually 130–330 ft; drill 300–450 ft; stop near 500 ft if dry.</li><li>Record the depth of every water strike and the air-lift yield.</li></ul>
+  <p class="note">Sources: ISRO Bhuvan (groundwater prospects, structures), NASA SRTM 30 m heights, CGWB Ashti exploration. Fracture positions are mapped at 1:50,000 and may be about 100 m off, which is why the lines cross them.</p>`;
+  const msg = document.getElementById('repMsg');
+  document.getElementById('repPrint').onclick = () => { try { window.print(); } catch (e) { msg.textContent = 'Printing is blocked here; open the page in Safari or Chrome.'; } };
+  document.getElementById('repPng').onclick = () => { const a = document.createElement('a'); a.href = img; a.download = 'Borewell survey map.png'; document.body.appendChild(a); a.click(); a.remove(); };
+  document.getElementById('repWa').onclick = async () => {
+    const t = ['Borewell survey brief – farm by Hanuman Temple, Ashti', 'Please run resistivity along these lines (across the fracture, ~150 m deep):',
+      ...SL.map((l, i) => `Line ${i + 1} (through ${spotName(l.s)}): ${gm(...l.a)} to ${gm(...l.b)}`), 'Candidate points:', ...SPOTS.slice(0, 3).map(s => `${spotName(s)} (score ${factorsAt(s).score}): ${gm(s.lat, s.lng)}`),
+      'Expected: first water 130–330 ft, drill 300–450 ft, stop ~500 ft if dry.'].join('\n');
+    try { await navigator.clipboard.writeText(t); msg.textContent = 'Copied – paste into WhatsApp.'; } catch (e) { msg.textContent = 'Copy blocked by the browser.'; }
+  };
+}
+
+// ---------- 10. Camera arrow (AR)
+function initAR() {
+  const sel = fillSpotSelect('arSpot'), v = document.getElementById('arV'), cv = document.getElementById('arC'), g = cv.getContext('2d'), note = document.getElementById('arNote');
+  let pos = null, hd = null, run = false;
+  document.getElementById('arGo').onclick = async () => {
+    if (run) return; run = true; note.textContent = 'Starting…';
+    try { if (window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission(); } catch (e) { }
+    const h = e => { const x = e.webkitCompassHeading != null ? e.webkitCompassHeading : (e.absolute && e.alpha != null ? 360 - e.alpha : null); if (x != null) hd = (x + ((screen.orientation && screen.orientation.angle) || 0)) % 360; };
+    addEventListener('deviceorientationabsolute', h, true); addEventListener('deviceorientation', h, true);
+    try { v.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }); await v.play(); } catch (e) { note.textContent = 'Camera not available (' + e.name + '). The arrow still works over the blank view.'; }
+    if (navigator.geolocation) navigator.geolocation.watchPosition(p => pos = [p.coords.latitude, p.coords.longitude, p.coords.accuracy], () => note.textContent = 'Location is off – allow it for this site.', { enableHighAccuracy: true, maximumAge: 2000 });
+    draw();
+  };
+  function draw() {
+    const W = cv.width = cv.clientWidth * devicePixelRatio, H = cv.height = cv.clientHeight * devicePixelRatio, k = devicePixelRatio; g.clearRect(0, 0, W, H);
+    const s = SPOTS[+sel.value];
+    if (!pos) { banner(g, W, k, 'Waiting for GPS…'); requestAnimationFrame(draw); return; }
+    const dm = distM(pos[0], pos[1], s.lat, s.lng), brg = bearingTo(pos[0], pos[1], s.lat, s.lng);
+    banner(g, W, k, `${spotName(s)} · ${Math.round(dm)} m ${dirName(brg)} · GPS ±${Math.round(pos[2])} m`);
+    if (dm < 8) { big(g, W, H, k, 'You are on the spot', '#1b9e5a'); }
+    else if (hd == null) { big(g, W, H, k, `Walk ${dirName(brg)} (${Math.round(brg)}°)`, '#0b3d4f'); note.textContent = 'No compass reading yet – move the phone in a figure of eight.'; }
+    else {
+      const rel = ((brg - hd + 540) % 360) - 180, FOV = 60;
+      if (Math.abs(rel) < FOV / 2) {
+        const x = W / 2 + rel / (FOV / 2) * W / 2, y = H * .55, r = Math.max(26, 70 - dm / 8) * k;
+        g.fillStyle = 'rgba(25,179,198,.9)'; g.beginPath(); g.moveTo(x, y + r * 1.6); g.arc(x, y, r, Math.PI * .8, Math.PI * .2); g.closePath(); g.fill();
+        g.fillStyle = '#fff'; g.font = `bold ${18 * k}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(s.n, x, y);
+        g.fillStyle = '#fff'; g.strokeStyle = '#0008'; g.lineWidth = 4 * k; g.font = `bold ${20 * k}px sans-serif`; g.strokeText(Math.round(dm) + ' m ahead', x, y + r * 2.2); g.fillText(Math.round(dm) + ' m ahead', x, y + r * 2.2);
+        note.textContent = Math.abs(rel) < 8 ? 'Straight ahead – walk.' : `Turn slightly ${rel < 0 ? 'left' : 'right'}.`;
+      } else {
+        const right = rel > 0; g.save(); g.translate(right ? W - 70 * k : 70 * k, H / 2); g.rotate(right ? 0 : Math.PI);
+        g.fillStyle = 'rgba(25,179,198,.95)'; g.beginPath(); g.moveTo(40 * k, 0); g.lineTo(-20 * k, -36 * k); g.lineTo(-20 * k, 36 * k); g.closePath(); g.fill(); g.restore();
+        big(g, W, H, k, `Turn ${right ? 'right' : 'left'} ${Math.round(Math.abs(rel))}°`, '#0b3d4f'); note.textContent = 'Turn until the marker appears.';
+      }
+    }
+    requestAnimationFrame(draw);
+  }
+  function banner(g, W, k, t) { g.fillStyle = 'rgba(11,61,79,.85)'; g.fillRect(0, 0, W, 44 * k); g.fillStyle = '#fff'; g.font = `bold ${15 * k}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, W / 2, 22 * k); }
+  function big(g, W, H, k, t, c) { g.font = `bold ${22 * k}px sans-serif`; const w = g.measureText(t).width + 30 * k; g.fillStyle = c; g.globalAlpha = .88; g.fillRect((W - w) / 2, H - 80 * k, w, 48 * k); g.globalAlpha = 1; g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, W / 2, H - 56 * k); }
 }
 init('v3d');
 }
