@@ -117,8 +117,16 @@ window.JRScan = (() => {
         const zi = await img(`${PROXY}?state=MH&kind=LGEOM&size=${S}&bbox=${zb.join(',')}`);
         const near = new Int8Array(S * S).fill(-1);
         for (let p = 0; p < S * S; p++) { const k = p * 4, r = zi.d[k], g = zi.d[k + 1], b = zi.d[k + 2];
-          if (zi.d[k + 3] < 100 || Math.max(r, g, b) - Math.min(r, g, b) <= 50) continue;
-          let bi = -1, bd = 45 * 45; CLS.forEach((c, i) => { const d = (r - c[1][0]) ** 2 + (g - c[1][1]) ** 2 + (b - c[1][2]) ** 2; if (d < bd) { bd = d; bi = i; } });
+          if (zi.d[k + 3] < 100 || Math.max(r, g, b) - Math.min(r, g, b) < 25) continue;
+          // match against each legend colour blended with white (thin hatch lines are anti-aliased)
+          let bi = -1, bd = 22 * 22;
+          CLS.forEach((c, i) => {
+            const u = [255 - c[1][0], 255 - c[1][1], 255 - c[1][2]], w = [255 - r, 255 - g, 255 - b];
+            const uu = u[0] * u[0] + u[1] * u[1] + u[2] * u[2]; if (!uu) return;
+            const a = (w[0] * u[0] + w[1] * u[1] + w[2] * u[2]) / uu; if (a < 0.2 || a > 1.15) return;
+            const d = (w[0] - a * u[0]) ** 2 + (w[1] - a * u[1]) ** 2 + (w[2] - a * u[2]) ** 2;
+            if (d < bd) { bd = d; bi = i; }
+          });
           near[p] = bi; }
         ZN = lats.map(() => lngs.map(() => -1)); DPc = lats.map(() => lngs.map(() => 1));
         lats.forEach((la, i) => lngs.forEach((ln, j) => {
