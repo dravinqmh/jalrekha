@@ -58,6 +58,10 @@ input,select,textarea{width:100%;font-size:16px;padding:9px;border:1px solid #cc
 .me .dot{position:absolute;left:39px;top:39px;width:18px;height:18px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 2px #1a73e855}
 .me .beam{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from -28deg,#1a73e8 0deg,#1a73e855 28deg,#1a73e8 56deg,transparent 56deg);-webkit-mask:radial-gradient(circle,#000 0 47px,transparent 48px);mask:radial-gradient(circle,#000 0 47px,transparent 48px);opacity:.8;display:none;transition:transform .15s linear}
 #logs li{margin:6px 0;font-size:13px}
+.drow{display:flex;gap:6px;align-items:center;padding:8px 0;border-bottom:1px solid #e3ecf0;font-size:13px}
+.drow .t{flex:1;min-width:0}.drow .t b{display:block;font-size:14px}
+.drow button{border:0;border-radius:10px;padding:8px 10px;min-height:40px;font-weight:700;background:#e3ecf0;color:#10202a}
+.drow button.del{color:#d64545}.drow.off .t{opacity:.45}
 </style>
 </head>
 <body>
@@ -97,7 +101,7 @@ input,select,textarea{width:100%;font-size:16px;padding:9px;border:1px solid #cc
   </div>
   <div class="btns more" style="grid-template-columns:1fr 1fr">
     <button class="btn alt" id="bLog">Log a well</button>
-    <button class="btn alt" id="bLogs">My logs</button>
+    <button class="btn alt" id="bLogs">My wells</button>
     <button class="btn alt" id="bScans">My scans</button>
     <a class="btn alt" href="analysis.html" style="text-decoration:none;display:flex;align-items:center;justify-content:center">Analysis charts</a>
     <button class="btn alt" id="bAbout" style="grid-column:1/3">How it works</button>
@@ -117,6 +121,22 @@ input,select,textarea{width:100%;font-size:16px;padding:9px;border:1px solid #cc
   <div class="btns" style="grid-template-columns:1fr 1fr"><button class="btn alt" value="cancel">Cancel</button><button class="btn" value="ok">Save</button></div>
 </form></dialog>
 
+<dialog id="dData" style="max-height:85vh">
+  <h3 style="margin:0 0 6px">My saved data</h3>
+  <div class="note" style="margin:0 0 8px">Saved only on this phone.</div>
+  <h4 style="margin:10px 0 4px">Scans <span id="nScans" class="note"></span></h4>
+  <div id="scanList"></div>
+  <h4 style="margin:14px 0 4px">Logged wells <span id="nWells" class="note"></span></h4>
+  <div id="wellList"></div>
+  <div class="btns" style="grid-template-columns:1fr 1fr;margin-top:14px">
+    <button class="btn alt" id="clrScans">Clear all scans</button>
+    <button class="btn alt" id="clrWells">Clear all wells</button>
+    <button class="btn alt" id="bCopy2">Copy wells as CSV</button>
+    <button class="btn alt" id="clrAll" style="color:#d64545">Clear everything</button>
+  </div>
+  <div class="note" id="dataMsg"></div>
+  <button class="btn" style="width:100%;margin-top:10px" onclick="this.closest('dialog').close()">Close</button>
+</dialog>
 <dialog id="dLogs"><h3 style="margin:0">My logged wells</h3><ul id="logs"></ul>
   <div class="btns" style="grid-template-columns:1fr 1fr"><button class="btn alt" id="bCopy">Copy as CSV</button><button class="btn" onclick="this.closest('dialog').close()">Close</button></div>
   <div class="note" id="copyMsg"></div></dialog>
@@ -135,8 +155,8 @@ input,select,textarea{width:100%;font-size:16px;padding:9px;border:1px solid #cc
   <button class="btn" onclick="this.closest('dialog').close()">Close</button></dialog>
 
 <script src="leaflet.js"></script>
-<script src="data.js?v=9"></script>
-<script src="scan.js?v=9"></script>
+<script src="data.js?v=10"></script>
+<script src="scan.js?v=10"></script>
 <script>
 {
 const J=window.JR, G=J.grid, M_LAT=110574, M_LNG=111320*Math.cos(19.01*Math.PI/180);
@@ -156,6 +176,7 @@ const spots=L.layerGroup(J.picks.slice(0,3).map((p,k)=>L.marker([p.lat,p.lng],{i
   .bindPopup(`<b>Spot ${String.fromCharCode(65+k)}</b> · score ${p.score}<br>${p.fracture_m} m from fracture<br>Bhuvan: ${p.zone}, wells ${depFt(p.depth)}<br>${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`))).addTo(map);
 const layers=[['Score',heat],['Fractures',fr],['Spots',spots],['Plot',plot],['Bhuvan zones',bhuvanZones],['Bhuvan fractures',bhuvanFr]];
 const chips=document.getElementById('chips');
+{const b=document.createElement('button');b.className='chip';b.style.background='#0b3d4f';b.style.color='#fff';b.textContent='My data';b.onclick=()=>openData('scans');chips.appendChild(b);}
 layers.forEach(([n,l])=>{const b=document.createElement('button');b.className='chip'+(map.hasLayer(l)?' on':'');b.textContent=n;
   b.onclick=()=>{map.hasLayer(l)?map.removeLayer(l):map.addLayer(l);b.classList.toggle('on')};chips.appendChild(b);});
 
@@ -186,7 +207,7 @@ const SK='jalrekha.scans.v1';
 let SCANS=(()=>{try{return JSON.parse(localStorage.getItem(SK)||'[]')}catch(e){return[]}})();
 const saveScans=()=>{try{localStorage.setItem(SK,JSON.stringify(SCANS.slice(-8)))}catch(e){try{localStorage.setItem(SK,JSON.stringify(SCANS.slice(-8).map(x=>({...x,frImg:null}))))}catch(e2){}}};
 const scanLayer=L.layerGroup().addTo(map);
-function drawScans(){scanLayer.clearLayers();SCANS.forEach((x,q)=>{const Q=x.grid,h=Q.step/2;
+function drawScans(){scanLayer.clearLayers();SCANS.forEach((x,q)=>{if(x.hidden)return;const Q=x.grid,h=Q.step/2;
   for(let i=0;i<Q.rows;i++)for(let j=0;j<Q.cols;j++){const la=Q.lat0+i*Q.step,ln=Q.lng0+j*Q.step;
     L.rectangle([[la-h,ln-h],[la+h,ln+h]],{stroke:false,fillColor:col(Q.score[i][j]),fillOpacity:.35,interactive:false}).addTo(scanLayer);}
   L.rectangle([[Q.lat0-h,Q.lng0-h],[Q.lat0+(Q.rows-1)*Q.step+h,Q.lng0+(Q.cols-1)*Q.step+h]],{color:'#19b3c6',weight:2,fill:false,dashArray:'6 4',interactive:false}).addTo(scanLayer);
@@ -202,17 +223,12 @@ document.getElementById('bScan').onclick=async()=>{
     const b=x.picks[0];document.getElementById('navD').textContent=`Best in this scan: spot 1, score ${b.score}. ${x.frNote}`;
   }catch(e){v.textContent='Scan failed: '+e.message;}
   btn.disabled=false;btn.textContent='Scan here';};
-document.getElementById('bScans').onclick=()=>{const ul=document.getElementById('logs');ul.innerHTML='';
-  if(!SCANS.length)ul.innerHTML='<li>No scans yet. Stand somewhere (or move the map) and tap Scan here.</li>';
-  SCANS.forEach((x,q)=>{const li=document.createElement('li');li.textContent=`Scan ${q+1} · ${x.when} · best ${x.picks[0].score} at ${x.picks[0].lat.toFixed(5)}, ${x.picks[0].lng.toFixed(5)}${x.hasFr?'':' · no fracture data'}`;
-    li.onclick=()=>{map.setView(x.center,17);document.getElementById('dLogs').close();show(x.center[0],x.center[1],'scan centre');};ul.appendChild(li);});
-  const clr=document.createElement('li');clr.innerHTML='<button class="btn alt" style="width:100%">Clear all scans</button>';clr.onclick=()=>{SCANS=[];saveScans();drawScans();document.getElementById('dLogs').close();};ul.appendChild(clr);
-  document.querySelector('#dLogs h3').textContent='My scans';document.getElementById('dLogs').showModal();};
+document.getElementById('bScans').onclick=()=>openData('scans');
 // --- readout
 let here=null,heading=null,navLine=null,navTarget=null,INFO=null;
 function show(la,ln,src){
   here=[la,ln];
-  const sc=[...SCANS].reverse().find(x=>bil(x.grid.score,la,ln,x.grid)!=null);const Q=sc?sc.grid:G;
+  const sc=[...SCANS].reverse().find(x=>!x.hidden&&bil(x.grid.score,la,ln,x.grid)!=null);const Q=sc?sc.grid:G;
   const s=bil(Q.score,la,ln,Q);
   const box=document.getElementById('scoreBox');
   const where=`${la.toFixed(5)}, ${ln.toFixed(5)} · ${src}${sc?' · scan '+sc.when:''}`;
@@ -251,7 +267,7 @@ function show(la,ln,src){
   nav();
 }
 function nav(){
-  if(!here)return; const P=J.picks.slice(0,3).map((p,k)=>({...p,n:String.fromCharCode(65+k)})).concat(SCANS.flatMap((x,q)=>x.picks.map((p,k)=>({...p,n:`S${q+1}.${k+1}`})))).map(p=>({...p,d:dist(here[0],here[1],p.lat,p.lng)})).sort((a,b)=>a.d-b.d);
+  if(!here)return; const P=J.picks.slice(0,3).map((p,k)=>({...p,n:String.fromCharCode(65+k)})).concat(SCANS.flatMap((x,q)=>x.hidden?[]:x.picks.map((p,k)=>({...p,n:`S${q+1}.${k+1}`})))).map(p=>({...p,d:dist(here[0],here[1],p.lat,p.lng)})).sort((a,b)=>a.d-b.d);
   const t=(navTarget&&P.find(p=>p.n===navTarget))||P.find(p=>p.d>8)||P[0]; const b=bearing(here[0],here[1],t.lat,t.lng);
   document.getElementById('navT').textContent=`${navTarget?'Going to':'Nearest:'} spot ${t.n} (score ${t.score}) – ${Math.round(t.d)} m ${dirName(b)}${t.d<8?' · you are here':''}`;
   document.getElementById('navD').textContent=heading==null?`Bearing ${Math.round(b)}° from north. Tap Compass to point the arrow. Tap any spot to walk to it.`:'Arrow points to it – turn until it points up, then walk';
@@ -316,12 +332,39 @@ dLog.addEventListener('close',()=>{if(dLog.returnValue!=='ok')return;const f=new
   const o=Object.fromEntries(f.entries());o.lat=+c[0].toFixed(6);o.lng=+c[1].toFixed(6);o.time=new Date().toLocaleString();
   const a=getLogs();a.push(o);setLogs(a);drawLogs();if(here)show(here[0],here[1],'updated');});
 const dLogs=document.getElementById('dLogs');
-document.getElementById('bLogs').onclick=()=>{document.querySelector('#dLogs h3').textContent='My logged wells';const ul=document.getElementById('logs');ul.innerHTML='';
-  const a=getLogs();if(!a.length)ul.innerHTML='<li>No wells logged yet.</li>';
-  a.forEach(o=>{const li=document.createElement('li');li.textContent=`${o.type} · ${o.depth||'?'} ft deep · water at ${o.water||'?'} ft · ${o.yield||''} · ${o.lat}, ${o.lng}`;ul.appendChild(li);});dLogs.showModal();};
+document.getElementById('bLogs').onclick=()=>openData('wells');
+const dData=document.getElementById('dData');
+function confirmBtn(btn,label,act){btn.onclick=()=>{if(btn.dataset.arm){act();return;}btn.dataset.arm=1;const t=btn.textContent;btn.textContent=label;setTimeout(()=>{delete btn.dataset.arm;btn.textContent=t;},3000);};}
+function mk(tag,props,kids=[]){const e=document.createElement(tag);Object.assign(e,props);kids.forEach(k=>e.appendChild(k));return e;}
+function renderData(){
+  const sl=document.getElementById('scanList'),wl=document.getElementById('wellList');sl.innerHTML='';wl.innerHTML='';
+  document.getElementById('nScans').textContent=`(${SCANS.length})`;
+  if(!SCANS.length)sl.appendChild(mk('div',{className:'note',textContent:'No scans yet. Pan the map, line up the crosshair and tap Scan here.'}));
+  [...SCANS].map((x,q)=>[x,q]).reverse().forEach(([x,q])=>{
+    const b=x.picks[0]||{score:'–',lat:x.center[0],lng:x.center[1]};
+    const t=mk('div',{className:'t'},[mk('b',{textContent:`Scan ${q+1} · best ${b.score}`}),mk('span',{textContent:`${x.when} · ${x.center[0].toFixed(4)}, ${x.center[1].toFixed(4)}${x.hasFr?'':' · no fracture data'}`})]);
+    const go=mk('button',{textContent:'Go',onclick:()=>{if(x.hidden){x.hidden=false;saveScans();drawScans();}dData.close();map.setView(x.center,17);show(x.center[0],x.center[1],'scan centre');}});
+    const vis=mk('button',{textContent:x.hidden?'Show':'Hide',onclick:()=>{x.hidden=!x.hidden;saveScans();drawScans();renderData();}});
+    const del=mk('button',{className:'del',textContent:'Delete'});confirmBtn(del,'Sure?',()=>{SCANS.splice(q,1);saveScans();drawScans();renderData();});
+    sl.appendChild(mk('div',{className:'drow'+(x.hidden?' off':'')},[t,go,vis,del]));});
+  const a=getLogs();document.getElementById('nWells').textContent=`(${a.length})`;
+  if(!a.length)wl.appendChild(mk('div',{className:'note',textContent:'No wells logged yet. Use Log a well.'}));
+  a.map((o,i)=>[o,i]).reverse().forEach(([o,i])=>{
+    const t=mk('div',{className:'t'},[mk('b',{textContent:`${o.type} · ${o.depth||'?'} ft deep`}),mk('span',{textContent:`Water at ${o.water||'?'} ft · ${o.yield||'yield ?'}${o.dry?' · dries: '+o.dry:''} · ${o.time||''}`})]);
+    const go=mk('button',{textContent:'Go',onclick:()=>{dData.close();map.setView([o.lat,o.lng],18);show(o.lat,o.lng,'logged well');}});
+    const del=mk('button',{className:'del',textContent:'Delete'});confirmBtn(del,'Sure?',()=>{const b=getLogs();b.splice(i,1);setLogs(b);drawLogs();renderData();});
+    wl.appendChild(mk('div',{className:'drow'},[t,go,del]));});
+}
+function openData(which){renderData();document.getElementById('dataMsg').textContent='';dData.showModal();
+  setTimeout(()=>document.getElementById(which==='wells'?'wellList':'scanList').previousElementSibling.scrollIntoView({block:'start'}),50);}
+confirmBtn(document.getElementById('clrScans'),'Tap again to clear scans',()=>{SCANS=[];saveScans();drawScans();renderData();document.getElementById('dataMsg').textContent='All scans cleared.';});
+confirmBtn(document.getElementById('clrWells'),'Tap again to clear wells',()=>{setLogs([]);drawLogs();renderData();document.getElementById('dataMsg').textContent='All logged wells cleared.';});
+confirmBtn(document.getElementById('clrAll'),'Tap again: erase all',()=>{SCANS=[];saveScans();drawScans();setLogs([]);drawLogs();navTarget=null;if(navLine){map.removeLayer(navLine);navLine=null;}
+  if(tapDot)map.removeLayer(tapDot);document.getElementById('tap').hidden=true;document.querySelector('.lg').style.display='';renderData();document.getElementById('dataMsg').textContent='Everything cleared.';});
+document.getElementById('bCopy2').onclick=()=>document.getElementById('bCopy').click();
 document.getElementById('bCopy').onclick=async()=>{const a=getLogs(),k=['time','type','lat','lng','depth','water','yield','dry','note'];
   const csv=[k.join(',')].concat(a.map(o=>k.map(x=>`"${String(o[x]??'').replace(/"/g,'""')}"`).join(','))).join('\n');
-  try{await navigator.clipboard.writeText(csv);document.getElementById('copyMsg').textContent='Copied – paste into WhatsApp or a sheet.';}catch(e){document.getElementById('copyMsg').textContent='Copy blocked by the browser.';}};
+  try{await navigator.clipboard.writeText(csv);document.getElementById('copyMsg').textContent=document.getElementById('dataMsg').textContent='Copied – paste into WhatsApp or a sheet.';}catch(e){document.getElementById('copyMsg').textContent=document.getElementById('dataMsg').textContent='Copy blocked by the browser.';}};
 document.getElementById('grab').onclick=()=>document.getElementById('sheet').classList.toggle('min');
 document.getElementById('scoreBox').onclick=()=>document.getElementById('sheet').classList.toggle('min');
 document.getElementById('bAbout').onclick=()=>document.getElementById('dAbout').showModal();
