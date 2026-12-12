@@ -50,7 +50,9 @@ input,select,textarea{width:100%;font-size:16px;padding:9px;border:1px solid #cc
 .lg div{display:flex;align-items:center;gap:5px}.lg s{width:12px;height:12px;border-radius:3px;display:inline-block;text-decoration:none}
 .spot{background:#fff;border:3px solid var(--deep);border-radius:50%;width:26px!important;height:26px!important;display:flex;align-items:center;justify-content:center;font-weight:800;color:var(--deep);font-size:13px;margin-left:-13px!important;margin-top:-13px!important}
 .xh,#xh{position:fixed;z-index:999;left:50%;top:50%;width:34px;height:34px;margin:-17px 0 0 -17px;pointer-events:none;background:linear-gradient(#0b3d4f,#0b3d4f) center/2px 100% no-repeat,linear-gradient(#0b3d4f,#0b3d4f) center/100% 2px no-repeat;opacity:.75;filter:drop-shadow(0 0 2px #fff)}
-.me{width:18px;height:18px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 2px #1a73e855}
+.me{width:96px!important;height:96px!important;margin:-48px 0 0 -48px!important;position:relative}
+.me .dot{position:absolute;left:39px;top:39px;width:18px;height:18px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 2px #1a73e855}
+.me .beam{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from -28deg,#1a73e8 0deg,#1a73e855 28deg,#1a73e8 56deg,transparent 56deg);-webkit-mask:radial-gradient(circle,#000 0 47px,transparent 48px);mask:radial-gradient(circle,#000 0 47px,transparent 48px);opacity:.8;display:none;transition:transform .15s linear}
 #logs li{margin:6px 0;font-size:13px}
 </style>
 </head>
@@ -128,8 +130,8 @@ input,select,textarea{width:100%;font-size:16px;padding:9px;border:1px solid #cc
   <button class="btn" onclick="this.closest('dialog').close()">Close</button></dialog>
 
 <script src="leaflet.js"></script>
-<script src="data.js?v=5"></script>
-<script src="scan.js?v=5"></script>
+<script src="data.js?v=6"></script>
+<script src="scan.js?v=6"></script>
 <script>
 {
 const J=window.JR, G=J.grid, M_LAT=110574, M_LNG=111320*Math.cos(19.01*Math.PI/180);
@@ -144,7 +146,7 @@ for(let i=0;i<G.rows;i++)for(let j=0;j<G.cols;j++){const la=G.lat0+i*G.step,ln=G
 heat.addTo(map);
 const fr=L.layerGroup(J.lines.map(l=>L.polyline(l,{color:'#ff8c00',weight:4,opacity:.95,dashArray:'10 6'}))).addTo(map);
 const plot=L.polygon(J.plot,{color:'#fff',weight:2,fill:false,dashArray:'4 4'}).addTo(map);
-const spots=L.layerGroup(J.picks.slice(0,3).map((p,k)=>L.marker([p.lat,p.lng],{icon:L.divIcon({className:'spot',html:String.fromCharCode(65+k)})})
+const spots=L.layerGroup(J.picks.slice(0,3).map((p,k)=>L.marker([p.lat,p.lng],{icon:L.divIcon({className:'spot',html:String.fromCharCode(65+k)})}).on('click',()=>{navTarget=String.fromCharCode(65+k);nav();})
   .bindPopup(`<b>Spot ${String.fromCharCode(65+k)}</b> · score ${p.score}<br>${p.fracture_m} m from fracture<br>Bhuvan: ${p.zone}, wells ${p.depth}<br>${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`))).addTo(map);
 const layers=[['Score',heat],['Fractures',fr],['Spots',spots],['Plot',plot],['Bhuvan zones',bhuvanZones],['Bhuvan fractures',bhuvanFr]];
 const chips=document.getElementById('chips');
@@ -183,7 +185,7 @@ function drawScans(){scanLayer.clearLayers();SCANS.forEach((x,q)=>{const Q=x.gri
     L.rectangle([[la-h,ln-h],[la+h,ln+h]],{stroke:false,fillColor:col(Q.score[i][j]),fillOpacity:.35,interactive:false}).addTo(scanLayer);}
   L.rectangle([[Q.lat0-h,Q.lng0-h],[Q.lat0+(Q.rows-1)*Q.step+h,Q.lng0+(Q.cols-1)*Q.step+h]],{color:'#19b3c6',weight:2,fill:false,dashArray:'6 4',interactive:false}).addTo(scanLayer);
   if(x.frImg)L.imageOverlay(x.frImg.url,x.frImg.bounds,{opacity:.9,interactive:false}).addTo(scanLayer);
-  x.picks.forEach((p,k)=>L.marker([p.lat,p.lng],{icon:L.divIcon({className:'spot',html:`${k+1}`})}).bindPopup(`<b>Scan ${q+1} · spot ${k+1}</b> · score ${p.score}<br>${p.fracture_m!=null?p.fracture_m+' m from fracture':'no fracture data'}<br>${p.zone?'Bhuvan: '+p.zone+', wells '+p.depth+'<br>':''}${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`).addTo(scanLayer));});}
+  x.picks.forEach((p,k)=>L.marker([p.lat,p.lng],{icon:L.divIcon({className:'spot',html:`${k+1}`})}).on('click',()=>{navTarget=`S${q+1}.${k+1}`;nav();}).bindPopup(`<b>Scan ${q+1} · spot ${k+1}</b> · score ${p.score}<br>${p.fracture_m!=null?p.fracture_m+' m from fracture':'no fracture data'}<br>${p.zone?'Bhuvan: '+p.zone+', wells '+p.depth+'<br>':''}${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`).addTo(scanLayer));});}
 drawScans();
 document.getElementById('bScan').onclick=async()=>{
   const c=[map.getCenter().lat,map.getCenter().lng],btn=document.getElementById('bScan'),v=document.getElementById('verdict');
@@ -201,7 +203,7 @@ document.getElementById('bScans').onclick=()=>{const ul=document.getElementById(
   const clr=document.createElement('li');clr.innerHTML='<button class="btn alt" style="width:100%">Clear all scans</button>';clr.onclick=()=>{SCANS=[];saveScans();drawScans();document.getElementById('dLogs').close();};ul.appendChild(clr);
   document.querySelector('#dLogs h3').textContent='My scans';document.getElementById('dLogs').showModal();};
 // --- readout
-let here=null,heading=null;
+let here=null,heading=null,navLine=null,navTarget=null;
 function show(la,ln,src){
   here=[la,ln];
   const sc=[...SCANS].reverse().find(x=>bil(x.grid.score,la,ln,x.grid)!=null);const Q=sc?sc.grid:G;
@@ -232,10 +234,11 @@ function show(la,ln,src){
 }
 function nav(){
   if(!here)return; const P=J.picks.slice(0,3).map((p,k)=>({...p,n:String.fromCharCode(65+k)})).concat(SCANS.flatMap((x,q)=>x.picks.map((p,k)=>({...p,n:`S${q+1}.${k+1}`})))).map(p=>({...p,d:dist(here[0],here[1],p.lat,p.lng)})).sort((a,b)=>a.d-b.d);
-  const t=P.find(p=>p.d>8)||P[0]; const b=bearing(here[0],here[1],t.lat,t.lng);
-  document.getElementById('navT').textContent=`Spot ${t.n} (score ${t.score}): ${Math.round(t.d)} m ${dirName(b)}`;
-  document.getElementById('navD').textContent=heading==null?`Bearing ${Math.round(b)}° from north. Tap Compass to point the arrow.`:'Arrow points to it – walk that way';
+  const t=(navTarget&&P.find(p=>p.n===navTarget))||P.find(p=>p.d>8)||P[0]; const b=bearing(here[0],here[1],t.lat,t.lng);
+  document.getElementById('navT').textContent=`${navTarget?'Going to':'Nearest:'} spot ${t.n} (score ${t.score}) – ${Math.round(t.d)} m ${dirName(b)}${t.d<8?' · you are here':''}`;
+  document.getElementById('navD').textContent=heading==null?`Bearing ${Math.round(b)}° from north. Tap Compass to point the arrow. Tap any spot to walk to it.`:'Arrow points to it – turn until it points up, then walk';
   document.getElementById('arrow').style.transform=`rotate(${(heading==null?b:b-heading)}deg)`;
+  if(me&&watch!=null){const ml=me.getLatLng();if(!navLine)navLine=L.polyline([ml,[t.lat,t.lng]],{color:'#19b3c6',weight:3,dashArray:'2 8',interactive:false}).addTo(map);else navLine.setLatLngs([ml,[t.lat,t.lng]]);}
 }
 map.on('click',e=>show(e.latlng.lat,e.latlng.lng,'tapped'));
 
@@ -243,23 +246,30 @@ map.on('click',e=>show(e.latlng.lat,e.latlng.lng,'tapped'));
 let me=null,acc=null,watch=null,follow=true;
 document.getElementById('bGps').onclick=()=>{
   if(!navigator.geolocation){alert('No GPS on this device');return;}
-  if(watch!=null){navigator.geolocation.clearWatch(watch);watch=null;document.getElementById('gps').textContent='GPS off';document.getElementById('bGps').textContent='Follow me';return;}
-  document.getElementById('gps').textContent='Finding you…';document.getElementById('bGps').textContent='Stop GPS';follow=true;
+  if(watch!=null){navigator.geolocation.clearWatch(watch);watch=null;if(navLine){map.removeLayer(navLine);navLine=null;}document.getElementById('gps').textContent='GPS off';document.getElementById('bGps').textContent='Follow me';return;}
+  document.getElementById('gps').textContent='Finding you…';document.getElementById('bGps').textContent='Stop GPS';follow=true;startCompass();
   watch=navigator.geolocation.watchPosition(p=>{const {latitude:la,longitude:ln,accuracy:a}=p.coords;
-    if(!me){me=L.marker([la,ln],{icon:L.divIcon({className:'me',iconSize:[18,18]}),interactive:false}).addTo(map);acc=L.circle([la,ln],{radius:a,color:'#1a73e8',weight:1,fillOpacity:.1}).addTo(map);}
+    if(!me){me=L.marker([la,ln],{icon:L.divIcon({className:'me',html:'<div class="beam"></div><div class="dot"></div>',iconSize:[96,96]}),interactive:false,zIndexOffset:1000}).addTo(map);acc=L.circle([la,ln],{radius:a,color:'#1a73e8',weight:1,fillOpacity:.1}).addTo(map);}
     me.setLatLng([la,ln]);acc.setLatLng([la,ln]).setRadius(a);
+    if(!compassOn&&p.coords.heading!=null&&!isNaN(p.coords.heading)&&(p.coords.speed||0)>0.5)heading=p.coords.heading;setBeam();
     document.getElementById('gps').textContent=`GPS ±${Math.round(a)} m`;
     if(follow)map.panTo([la,ln]);show(la,ln,'your position');},
   err=>{document.getElementById('gps').textContent='GPS blocked';alert('Location is off. Allow location for this site in your phone settings.');},
   {enableHighAccuracy:true,maximumAge:2000,timeout:20000});
 };
 map.on('dragstart',()=>follow=false);
-document.getElementById('bCmp').onclick=async()=>{
-  try{if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission){const r=await DeviceOrientationEvent.requestPermission();if(r!=='granted')return;}}catch(e){}
-  const h=e=>{heading=e.webkitCompassHeading!=null?e.webkitCompassHeading:(e.absolute&&e.alpha!=null?360-e.alpha:null);nav();};
+let compassOn=false;
+function setBeam(){if(!me)return;const el=me.getElement();if(!el)return;const b=el.querySelector('.beam');if(!b)return;
+  if(heading==null){b.style.display='none';return;}b.style.display='block';b.style.transform=`rotate(${heading}deg)`;}
+async function startCompass(){
+  if(compassOn)return;
+  try{if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission();}catch(e){}
+  const h=e=>{const v=e.webkitCompassHeading!=null?e.webkitCompassHeading:(e.absolute&&e.alpha!=null?360-e.alpha:null);if(v==null)return;
+    heading=(v+((screen.orientation&&screen.orientation.angle)||0))%360;setBeam();nav();};
   window.addEventListener('deviceorientationabsolute',h,true);window.addEventListener('deviceorientation',h,true);
-  document.getElementById('bCmp').textContent='Compass on';
-};
+  compassOn=true;document.getElementById('bCmp').textContent='Compass on';
+}
+document.getElementById('bCmp').onclick=startCompass;
 // --- log dialogs
 const dLog=document.getElementById('dLog');
 document.getElementById('bLog').onclick=()=>{const c=here||[map.getCenter().lat,map.getCenter().lng];
