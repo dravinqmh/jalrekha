@@ -158,7 +158,7 @@ input,select,textarea{width:100%;font-size:16px;padding:9px;border:1px solid #cc
 
 <script src="leaflet.js"></script>
 <script src="data.js?v=11"></script>
-<script src="scan.js?v=11"></script>
+<script src="scan.js?v=12"></script>
 <script>
 {
 const J=window.JR, G=J.grid, M_LAT=110574, M_LNG=111320*Math.cos(19.01*Math.PI/180);
@@ -180,7 +180,7 @@ const layers=[['Score',heat],['Fractures',fr],['Spots',spots],['Plot',plot],['Bh
 const chips=document.getElementById('chips');
 {const b=document.createElement('button');b.className='chip';b.style.background='#0b3d4f';b.style.color='#fff';b.textContent='My data';b.onclick=()=>openData('scans');chips.appendChild(b);}
 {const b=document.createElement('button');b.className='chip';b.id='sndChip';b.textContent='🔊 Sound';b.onclick=()=>toggleSound(b);chips.appendChild(b);}
-{const a=document.createElement('a');a.className='chip';a.href='lab.html';a.textContent='Visual lab';a.style.textDecoration='none';chips.appendChild(a);}
+{const a=document.createElement('a');a.className='chip';a.href='lab.html';a.textContent='Visual lab';a.onclick=e=>{const c=map.getCenter(),sc=[...SCANS].reverse().find(x=>!x.hidden&&bil(x.grid.score,c.lat,c.lng,x.grid)!=null);if(sc){e.preventDefault();location.href='lab.html?scan='+sc.id;}};a.style.textDecoration='none';chips.appendChild(a);}
 layers.forEach(([n,l])=>{const b=document.createElement('button');b.className='chip'+(map.hasLayer(l)?' on':'');b.textContent=n;
   b.onclick=()=>{map.hasLayer(l)?map.removeLayer(l):map.addLayer(l);b.classList.toggle('on')};chips.appendChild(b);});
 
@@ -224,7 +224,7 @@ document.getElementById('bScan').onclick=async()=>{
   try{const x=await JRScan.run(c[0],c[1],m=>v.textContent=m);
     SCANS.push(x);saveScans();drawScans();
     show(c[0],c[1],'scan centre');
-    const b=x.picks[0];document.getElementById('navD').textContent=`Best in this scan: spot 1, score ${b.score}. ${x.frNote}`;
+    const b=x.picks[0];const nd=document.getElementById('navD');nd.textContent=`Best in this scan: spot 1, score ${b.score}. ${x.frNote} `;const la=document.createElement('a');la.href='lab.html?scan='+x.id;la.textContent='Open this scan in the 3D lab →';nd.appendChild(la);
   }catch(e){v.textContent='Scan failed: '+e.message;}
   btn.disabled=false;btn.textContent='Scan here';};
 document.getElementById('bScans').onclick=()=>openData('scans');
@@ -363,7 +363,8 @@ function renderData(){
     const go=mk('button',{textContent:'Go',onclick:()=>{if(x.hidden){x.hidden=false;saveScans();drawScans();}dData.close();map.setView(x.center,17);show(x.center[0],x.center[1],'scan centre');}});
     const vis=mk('button',{textContent:x.hidden?'Show':'Hide',onclick:()=>{x.hidden=!x.hidden;saveScans();drawScans();renderData();}});
     const del=mk('button',{className:'del',textContent:'Delete'});confirmBtn(del,'Sure?',()=>{SCANS.splice(q,1);saveScans();drawScans();renderData();});
-    sl.appendChild(mk('div',{className:'drow'+(x.hidden?' off':'')},[t,go,vis,del]));});
+    const lab=mk('button',{textContent:'3D lab',onclick:()=>{location.href='lab.html?scan='+x.id;}});
+    sl.appendChild(mk('div',{className:'drow'+(x.hidden?' off':'')},[t,go,lab,vis,del]));});
   const a=getLogs();document.getElementById('nWells').textContent=`(${a.length})`;
   if(!a.length)wl.appendChild(mk('div',{className:'note',textContent:'No wells logged yet. Use Log a well.'}));
   a.map((o,i)=>[o,i]).reverse().forEach(([o,i])=>{

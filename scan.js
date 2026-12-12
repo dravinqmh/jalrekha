@@ -84,7 +84,7 @@ window.JRScan = (() => {
     }
     const twi = acc.map((r, i) => r.map((v, j) => Math.log(v * dx / Math.max(slope[i][j], 0.005))));
     // fractures from Bhuvan
-    let LD = null, frImg = null, frNote = '', dykes = [], ZN = null, DPc = null, DD = null;
+    let frPts = [], LD = null, frImg = null, frNote = '', dykes = [], ZN = null, DPc = null, DD = null;
     const fb = [ln0 - FR_PAD, la0 - FR_PAD, ln0 + FR_PAD, la0 + FR_PAD];
     if (inMH(la0, ln0)) {
       onStep('Getting ISRO Bhuvan fracture map…');
@@ -99,6 +99,9 @@ window.JRScan = (() => {
           else if (r > 200 && g < 90 && b < 90) dk.push(toLL(x, y));
         }
         dykes = dk;
+        { const seen = new Set(), keep = []; const bb = [lats[0] - 0.003, lngs[0] - 0.003, lats[lats.length - 1] + 0.003, lngs[lngs.length - 1] + 0.003];
+          for (const q of pts) { if (q[0] < bb[0] || q[0] > bb[2] || q[1] < bb[1] || q[1] > bb[3]) continue; const k = Math.round(q[0] * 1e4) + ',' + Math.round(q[1] * 1e4); if (seen.has(k)) continue; seen.add(k); keep.push([+q[0].toFixed(5), +q[1].toFixed(5)]); }
+          frPts = keep; }
         const cv = document.createElement('canvas'); cv.width = S; cv.height = S; const cg = cv.getContext('2d'), od = cg.createImageData(S, S);
         for (let k = 0; k < S * S * 4; k += 4) { const r = im.d[k], g = im.d[k + 1], b = im.d[k + 2];
           if (im.d[k + 3] > 100 && r < 180 && r > g + 30 && r > b + 30) { od.data[k] = 255; od.data[k + 1] = 140; od.data[k + 2] = 0; od.data[k + 3] = 255; }
@@ -167,7 +170,7 @@ window.JRScan = (() => {
       if (picks.length === 3) break;
     }
     return {
-      id: Date.now(), center: [la0, ln0], when: new Date().toLocaleString(), frNote, frImg, hasFr: !!LD,
+      id: Date.now(), center: [la0, ln0], when: new Date().toLocaleString(), frNote, frImg, frPts, hasFr: !!LD,
       grid: { lat0: lats[0], lng0: lngs[0], step: STEP, rows: H, cols: W, score,
         elev: Zs.map(r => r.map(v => +v.toFixed(1))), rel: tpi.map(r => r.map(v => +v.toFixed(1))), catch: acc, fr: LD && LD.map(r => r.map(Math.round)), zone: ZN, dep: DPc, dyke: DD && DD.map(r => r.map(v => Math.round(v[0]))) },
       zoneCls: CLS.map(c => c[0]), depCls: DEP, nDyke: dykes.length,

@@ -1,7 +1,7 @@
 // JalRekha visual lab: five experimental views of the same farm data.
 {
 const J = window.JR, G = J.grid, ST = G.step;
-const MLAT = 110574, MLNG = 111320 * Math.cos(19.01 * Math.PI / 180);
+const MLAT = 110574, MLNG = 111320 * Math.cos((G.lat0 + G.step * G.rows / 2) * Math.PI / 180);
 const latC = G.lat0 + ST * (G.rows - 1) / 2, lngC = G.lng0 + ST * (G.cols - 1) / 2;
 const col = s => s >= 75 ? '#1565c0' : s >= 60 ? '#1b9e5a' : s >= 45 ? '#e0a100' : '#d64545';
 const RAMP = [[0,[214,69,69]],[45,[224,161,0]],[60,[27,158,90]],[75,[21,101,192]],[100,[13,60,140]]];
@@ -16,9 +16,25 @@ function bil(A, la, ln) {
   return A[i][j] * (1 - a) * (1 - b) + A[i + 1][j] * a * (1 - b) + A[i][j + 1] * (1 - a) * b + A[i + 1][j + 1] * a * b;
 }
 const SEG = []; J.lines.forEach(l => { for (let k = 0; k < l.length - 1; k++) SEG.push([xy(...l[k]), xy(...l[k + 1])]); });
+const FRP = (J.frPts || []).map(p => xy(...p)); FRP.forEach(p => SEG.push([p, p]));
+const NOFR = SEG.length === 0;
+// direction of the nearest fracture at point P (unit vector, metres east/north)
+function frDir(P) {
+  if (J.lines.length) { let near = null, nd = 1e9; for (const g of SEG) { if (g[0] === g[1]) continue; const d = segD(P, g[0], g[1]); if (d < nd) { nd = d; near = g; } }
+    if (near) { const u = [near[1][0] - near[0][0], near[1][1] - near[0][1]], n = Math.hypot(...u); return [u[0] / n, u[1] / n]; } }
+  let pts = FRP.filter(q => Math.hypot(q[0] - P[0], q[1] - P[1]) < 150);
+  if (pts.length < 3 && FRP.length) { const c = FRP.slice().sort((a, b) => Math.hypot(a[0] - P[0], a[1] - P[1]) - Math.hypot(b[0] - P[0], b[1] - P[1])); pts = c.slice(0, 25); }
+  if (pts.length < 3) return [0, 1];
+  const mx = pts.reduce((a, q) => a + q[0], 0) / pts.length, my = pts.reduce((a, q) => a + q[1], 0) / pts.length;
+  let sxx = 0, syy = 0, sxy = 0; pts.forEach(q => { const dx = q[0] - mx, dy = q[1] - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; });
+  const th = 0.5 * Math.atan2(2 * sxy, sxx - syy); return [Math.cos(th), Math.sin(th)];
+}
+const frDraw = (g, P) => { if (!J.frPts) return; g.fillStyle = '#ff8c00'; J.frPts.forEach(p => { const [x, y] = P(...p); g.fillRect(x - 2, y - 2, 4, 4); }); };
 function segD(p, a, b) { const dx = b[0] - a[0], dy = b[1] - a[1]; let t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1); t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); }
-const frD = (x, y, sx = 0, sy = 0) => { let m = 1e9; for (const [a, b] of SEG) m = Math.min(m, segD([x - sx, y - sy], a, b)); return m; };
-const SPOTS = [
+const frD = (x, y, sx = 0, sy = 0) => { if (NOFR) return 2000; let m = 1e9; for (const [a, b] of SEG) m = Math.min(m, segD([x - sx, y - sy], a, b)); return m; };
+const SPOTS = J.isScan
+  ? J.picks.slice(0, 3).map((p, k) => ({ n: String(k + 1), lat: p.lat, lng: p.lng, c: ['#1565c0', '#00897b', '#e0a100'][k], lab: 'Spot ' + (k + 1) }))
+  : [
   { n: 'A', lat: J.picks[0].lat, lng: J.picks[0].lng, c: '#1565c0' },
   { n: 'B', lat: J.picks[1].lat, lng: J.picks[1].lng, c: '#00897b' },
   { n: 'C', lat: J.picks[2].lat, lng: J.picks[2].lng, c: '#e0a100' },
@@ -51,6 +67,11 @@ function monteCarlo(sigma, runs = 600) {
   return Array.from(hit, v => v / runs);
 }
 let CERT = monteCarlo(60);
+if (J.isScan) {
+  const h = document.querySelector('#vsec h2'); if (h) h.textContent = 'What lies under spot 1';
+  const o = document.querySelectorAll('#secLine option'); if (o[0]) o[0].textContent = NOFR ? 'North–south through spot 1 (no mapped fracture)' : 'Across the fracture through spot 1'; if (o[1]) o[1].textContent = 'From spot 2 to spot 1';
+  document.querySelectorAll('.lead').forEach(e => { e.innerHTML = e.innerHTML.replace('If A stays near the top', 'If spot 1 stays near the top'); });
+}
 
 // ---------- tabs
 const inited = {};
@@ -91,6 +112,9 @@ function init3d() {
       if (v.length < 2) return; group.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(v), v.length * 2, r, 6, false), new THREE.MeshLambertMaterial({ color })));
     };
     J.lines.forEach(l => tube(l.map(p => xy(...p)), 0xff8c00, 3));
+    if (FRP.length) { const pg = new THREE.BufferGeometry(), arr = [];
+      FRP.forEach(([x, y]) => { if (Math.abs(x) > widthM / 2 || Math.abs(y) > depthM / 2) return; const [la, ln] = ll(x, y); arr.push(x, hAt(la, ln, ex) + 3, -y); });
+      pg.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); group.add(new THREE.Points(pg, new THREE.PointsMaterial({ color: 0xff8c00, size: 7 }))); }
     tube(plotXY.concat([plotXY[0]]), 0xffffff, 1.6);
     SPOTS.forEach(s => {
       const [x, y] = xy(s.lat, s.lng), h = hAt(s.lat, s.lng, ex);
@@ -101,7 +125,10 @@ function init3d() {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), depthTest: false })); sp.scale.set(64, 24, 1); sp.position.set(x, h + 78, -y); group.add(sp);
     });
   }
-  build(12);
+  const relief = Math.max(...G.elev.flat()) - Math.min(...G.elev.flat()), ex0 = Math.max(2, Math.min(30, Math.round(100 / Math.max(relief, 1))));
+  const lead = document.querySelector('#v3d .lead'); if (lead) lead.textContent = `Drag to turn, pinch to zoom. Height is stretched so the ${Math.round(relief)} m rise is visible. Blue is strongest; orange ${J.isScan ? 'dots are' : 'line is'} the mapped fracture.`;
+  document.getElementById('exag').value = ex0; document.getElementById('exagV').textContent = ex0 + '×';
+  build(ex0);
   const ex = document.getElementById('exag'); ex.oninput = () => { document.getElementById('exagV').textContent = ex.value + '×'; build(+ex.value); };
   const sp = document.getElementById('spin'); sp.onclick = () => { ctr.autoRotate = !ctr.autoRotate; sp.textContent = 'Auto-turn: ' + (ctr.autoRotate ? 'on' : 'off'); };
   ren.domElement.addEventListener('pointerdown', () => { ctr.autoRotate = false; sp.textContent = 'Auto-turn: off'; });
@@ -118,8 +145,7 @@ function drawSec() {
   const svg = document.getElementById('sec'); svg.innerHTML = '';
   const mode = document.getElementById('secLine').value;
   const A = xy(SPOTS[0].lat, SPOTS[0].lng), B = xy(SPOTS[1].lat, SPOTS[1].lng);
-  let near = SEG[0], nd = 1e9; for (const s of SEG) { const d = segD(A, s[0], s[1]); if (d < nd) { nd = d; near = s; } }
-  let u = [near[1][0] - near[0][0], near[1][1] - near[0][1]]; const un = Math.hypot(...u); u = [u[0] / un, u[1] / un];
+  let u = frDir(A);
   let p0, p1;
   if (mode === 'x') { const v = [-u[1], u[0]]; const s = v[1] < 0 ? -1 : 1; p0 = [A[0] - 260 * v[0] * s, A[1] - 260 * v[1] * s]; p1 = [A[0] + 260 * v[0] * s, A[1] + 260 * v[1] * s]; }
   else { const d = [A[0] - B[0], A[1] - B[1]], L = Math.hypot(...d), e = [d[0] / L, d[1] / L]; p0 = [B[0] - 90 * e[0], B[1] - 90 * e[1]]; p1 = [A[0] + 90 * e[0], A[1] + 90 * e[1]]; }
@@ -198,7 +224,7 @@ function mapCanvas(cv, valueColor, extra) {
   const cw = ST * MLNG * sc + 1, ch = ST * MLAT * sc + 1;
   for (let i = 0; i < R; i++) for (let j = 0; j < C; j++) { const [x, y] = P(G.lat0 + i * ST, G.lng0 + j * ST); g.fillStyle = valueColor(i * C + j, i, j); g.fillRect(x - cw / 2, y - ch / 2, cw, ch); }
   g.lineWidth = 3; g.strokeStyle = '#ff8c00'; g.setLineDash([10, 6]);
-  J.lines.forEach(l => { g.beginPath(); l.forEach((p, k) => { const [x, y] = P(...p); k ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke(); });
+  J.lines.forEach(l => { g.beginPath(); l.forEach((p, k) => { const [x, y] = P(...p); k ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke(); }); frDraw(g, P);
   g.setLineDash([5, 5]); g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.beginPath(); J.plot.forEach((p, k) => { const [x, y] = P(...p); k ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); g.stroke(); g.setLineDash([]);
   SPOTS.forEach(s => { const [x, y] = P(s.lat, s.lng); g.fillStyle = '#fff'; g.strokeStyle = s.c; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 14, 0, 7); g.fill(); g.stroke(); g.fillStyle = '#10202a'; g.font = 'bold 13px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(s.n, x, y + 1); });
   if (extra) extra(g, P);
@@ -358,10 +384,14 @@ function drawDrill() {
 // ---------- 9. Surveyor report
 function surveyLines() {
   return [SPOTS[0], SPOTS[1]].map(s => {
-    const P = xy(s.lat, s.lng); let near = SEG[0], nd = 1e9; for (const g of SEG) { const d = segD(P, g[0], g[1]); if (d < nd) { nd = d; near = g; } }
-    let u = [near[1][0] - near[0][0], near[1][1] - near[0][1]]; const n = Math.hypot(...u); u = [u[0] / n, u[1] / n]; let v = [-u[1], u[0]]; if (v[1] < 0) v = [-v[0], -v[1]];
+    const P = xy(s.lat, s.lng); let u = frDir(P); let v = [-u[1], u[0]]; if (v[1] < 0) v = [-v[0], -v[1]];
     return { s, a: ll(P[0] - 100 * v[0], P[1] - 100 * v[1]), b: ll(P[0] + 100 * v[0], P[1] + 100 * v[1]), brg: Math.round(bearingTo(...ll(P[0] - 100 * v[0], P[1] - 100 * v[1]), ...ll(P[0] + 100 * v[0], P[1] + 100 * v[1]))) };
   });
+}
+const toFt = t => t ? t.replace(/(\d+)\s*[–-]\s*(\d+)\s*m/, (_, a, b) => `${Math.round(a * 3.281 / 10) * 10}–${Math.round(b * 3.281 / 10) * 10} ft`).replace(/([<>])\s*(\d+)\s*m/, (_, o, a) => `${o}${Math.round(a * 3.281 / 10) * 10} ft`) : t;
+function bhuvanLine() {
+  if (!J.isScan) return '<li>Bhuvan: wells 100–260 ft yield 50–100 L/min in this zone.</li>';
+  const p = J.picks[0]; return p && p.zone ? `<li>Bhuvan at spot 1: ${p.zone}${p.depth ? ', typical wells ' + toFt(p.depth) : ''}.</li>` : '<li>Bhuvan yield zone not available for this scan.</li>';
 }
 const gm = (la, ln) => `https://maps.google.com/?q=${la.toFixed(6)},${ln.toFixed(6)}`;
 function initReport() {
@@ -378,21 +408,21 @@ function initReport() {
   const today = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
   document.getElementById('report').innerHTML = `
   <h2 style="margin:0">Borewell survey brief</h2>
-  <p class="note" style="margin:2px 0 8px">Farm by the Hanuman Temple, Ashti taluka, Beed · ${today} · prepared with JalRekha</p>
+  <p class="note" style="margin:2px 0 8px">${J.title} · ${today} · prepared with JalRekha</p>
   <p><b>Ask:</b> run 2D resistivity (or VES every 10 m) along the two lines below, across the mapped fracture, to about 150 m depth (500 ft). VLF-EM along the same lines is welcome. Mark the strongest fractured or weathered zone on each line.</p>
   <img src="${img}" alt="Map of the plot with score colours, fracture and survey lines" style="width:100%;border-radius:10px">
   <h3 style="margin:10px 0 4px">Survey lines (200 m each, 100 m either side of the spot)</h3>
   <table><tr><th>Line</th><th>Start</th><th>End</th><th>Direction</th></tr>${lineRows}</table>
   <h3 style="margin:10px 0 4px">Candidate points</h3>
-  <table><tr><th>Point</th><th>Coordinates</th><th>Score</th><th>To fracture</th><th>Bhuvan yield</th><th>Our land</th></tr>${spotRows}</table>
+  <table><tr><th>Point</th><th>Coordinates</th><th>Score</th><th>To fracture</th><th>Bhuvan yield</th><th>${J.isScan ? 'In scan' : 'Our land'}</th></tr>${spotRows}</table>
   <h3 style="margin:10px 0 4px">Expected depths</h3>
-  <ul style="margin:4px 0 0 18px;padding:0;font-size:14px"><li>Weathered rock 7–16 ft (case it).</li><li>Bhuvan: wells 100–260 ft yield 50–100 L/min in this zone.</li><li>CGWB Ashti test bores: first water usually 130–330 ft; drill 300–450 ft; stop near 500 ft if dry.</li><li>Record the depth of every water strike and the air-lift yield.</li></ul>
+  <ul style="margin:4px 0 0 18px;padding:0;font-size:14px"><li>Weathered rock 7–16 ft (case it).</li>${bhuvanLine()}<li>CGWB Ashti test bores${J.isScan ? ' (used as a guide outside Ashti)' : ''}: first water usually 130–330 ft; drill 300–450 ft; stop near 500 ft if dry.</li><li>Record the depth of every water strike and the air-lift yield.</li></ul>
   <p class="note">Sources: ISRO Bhuvan (groundwater prospects, structures), NASA SRTM 30 m heights, CGWB Ashti exploration. Fracture positions are mapped at 1:50,000 and may be about 100 m off, which is why the lines cross them.</p>`;
   const msg = document.getElementById('repMsg');
   document.getElementById('repPrint').onclick = () => { try { window.print(); } catch (e) { msg.textContent = 'Printing is blocked here; open the page in Safari or Chrome.'; } };
   document.getElementById('repPng').onclick = () => { const a = document.createElement('a'); a.href = img; a.download = 'Borewell survey map.png'; document.body.appendChild(a); a.click(); a.remove(); };
   document.getElementById('repWa').onclick = async () => {
-    const t = ['Borewell survey brief – farm by Hanuman Temple, Ashti', 'Please run resistivity along these lines (across the fracture, ~150 m deep):',
+    const t = ['Borewell survey brief – ' + J.title, 'Please run resistivity along these lines (across the fracture, ~150 m deep):',
       ...SL.map((l, i) => `Line ${i + 1} (through ${spotName(l.s)}): ${gm(...l.a)} to ${gm(...l.b)}`), 'Candidate points:', ...SPOTS.slice(0, 3).map(s => `${spotName(s)} (score ${factorsAt(s).score}): ${gm(s.lat, s.lng)}`),
       'Expected: first water 130–330 ft, drill 300–450 ft, stop ~500 ft if dry.'].join('\n');
     try { await navigator.clipboard.writeText(t); msg.textContent = 'Copied – paste into WhatsApp.'; } catch (e) { msg.textContent = 'Copy blocked by the browser.'; }

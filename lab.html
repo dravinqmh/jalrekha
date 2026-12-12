@@ -30,7 +30,7 @@ table{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}td,th{pa
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head>
 <body>
-<header><h1>Visual lab</h1><a href="./">← back to the map</a></header>
+<header><h1>Visual lab</h1><select id="src" aria-label="Choose land to show" style="margin-left:auto;font-size:14px;padding:5px 8px;border-radius:10px;max-width:52vw"></select><a href="./">← back to the map</a></header>
 <nav id="tabs">
   <button data-t="v3d" class="on">3D land</button>
   <button data-t="vsec">Underground slice</button>
@@ -129,7 +129,34 @@ table{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}td,th{pa
 </section>
 
 <script src="data.js?v=10"></script>
+<script>
+// Choose data: the farm (default) or a saved scan (?scan=id)
+(function(){
+  const F = window.JR; F.title = F.title || 'Farm by the Hanuman Temple, Ashti taluka, Beed';
+  let S = []; try { S = JSON.parse(localStorage.getItem('jalrekha.scans.v1') || '[]'); } catch (e) {}
+  const q = new URLSearchParams(location.search).get('scan'), sel = document.getElementById('src');
+  const opt = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); return o; };
+  opt('', 'My farm (Ashti)');
+  S.forEach((x, k) => opt(String(x.id), `Scan ${k + 1} · ${x.center[0].toFixed(4)}, ${x.center[1].toFixed(4)}`));
+  sel.onchange = () => { location.search = sel.value ? '?scan=' + sel.value : ''; };
+  if (!q) return;
+  const k = S.findIndex(s => String(s.id) === q), x = S[k];
+  if (!x) { sel.value = ''; return; }
+  sel.value = q;
+  const g = x.grid, h = g.step / 2, top = g.lat0 + (g.rows - 1) * g.step, right = g.lng0 + (g.cols - 1) * g.step;
+  let pts = x.frPts;
+  if (!pts || !pts.length) { pts = []; if (g.fr) g.fr.forEach((r, i) => r.forEach((d, j) => { if (d <= 12) pts.push([g.lat0 + i * g.step, g.lng0 + j * g.step]); })); }
+  window.JR = {
+    isScan: true, title: `Scan ${k + 1} around ${x.center[0].toFixed(5)}, ${x.center[1].toFixed(5)} (${x.when})`,
+    grid: { lat0: g.lat0, lng0: g.lng0, step: g.step, rows: g.rows, cols: g.cols, score: g.score, elev: g.elev, rel: g.rel, catch: g.catch,
+      zone: g.zone ? g.zone.map(r => r.map(v => v < 0 ? null : v)) : null, dep: g.dep },
+    lines: [], frPts: pts, hasFr: x.hasFr !== false && !!g.fr,
+    plot: [[g.lat0 - h, g.lng0 - h], [g.lat0 - h, right + h], [top + h, right + h], [top + h, g.lng0 - h]],
+    picks: x.picks, zoneCls: x.zoneCls || F.zoneCls, depCls: x.depCls, center: x.center
+  };
+})();
+</script>
 <script src="vendor/three.min.js"></script>
 <script src="vendor/OrbitControls.js"></script>
-<script src="lab.js?v=3"></script>
+<script src="lab.js?v=4"></script>
 </body></html>
