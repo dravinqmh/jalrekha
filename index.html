@@ -155,8 +155,8 @@ input,select,textarea{width:100%;font-size:16px;padding:9px;border:1px solid #cc
   <button class="btn" onclick="this.closest('dialog').close()">Close</button></dialog>
 
 <script src="leaflet.js"></script>
-<script src="data.js?v=10"></script>
-<script src="scan.js?v=10"></script>
+<script src="data.js?v=11"></script>
+<script src="scan.js?v=11"></script>
 <script>
 {
 const J=window.JR, G=J.grid, M_LAT=110574, M_LNG=111320*Math.cos(19.01*Math.PI/180);
@@ -177,6 +177,8 @@ const spots=L.layerGroup(J.picks.slice(0,3).map((p,k)=>L.marker([p.lat,p.lng],{i
 const layers=[['Score',heat],['Fractures',fr],['Spots',spots],['Plot',plot],['Bhuvan zones',bhuvanZones],['Bhuvan fractures',bhuvanFr]];
 const chips=document.getElementById('chips');
 {const b=document.createElement('button');b.className='chip';b.style.background='#0b3d4f';b.style.color='#fff';b.textContent='My data';b.onclick=()=>openData('scans');chips.appendChild(b);}
+{const b=document.createElement('button');b.className='chip';b.id='sndChip';b.textContent='🔊 Sound';b.onclick=()=>toggleSound(b);chips.appendChild(b);}
+{const a=document.createElement('a');a.className='chip';a.href='lab.html';a.textContent='Visual lab';a.style.textDecoration='none';chips.appendChild(a);}
 layers.forEach(([n,l])=>{const b=document.createElement('button');b.className='chip'+(map.hasLayer(l)?' on':'');b.textContent=n;
   b.onclick=()=>{map.hasLayer(l)?map.removeLayer(l):map.addLayer(l);b.classList.toggle('on')};chips.appendChild(b);});
 
@@ -264,8 +266,21 @@ function show(la,ln,src){
   document.getElementById('dnote').textContent=(hasZ?`Bhuvan expects ${lpm} from wells ${wellFt} deep here. `:'')+(logT?logT+' ':'')+
     `If still dry by about ${D.stop_ft} ft, stop. Top ${D.weathered_ft[0]}–${D.weathered_ft[1]} ft is weathered rock needing casing. `+(dist(la,ln,19.0117,75.1412)<8000?'Drill range from CGWB Ashti test bores.':'Drill range uses Ashti (CGWB) figures as a guide – check this taluka\'s CGWB report or local bores.');
   INFO={la,ln,s,lpm,lph:lph(lpm),wellFt,frT,relT,catT,elT,dkT,logT,D};
-  nav();
+  sndUpdate();nav();
 }
+// --- sound: clicks speed up and rise in pitch with the score under you (GPS) or under the crosshair
+let actx=null,sndOn=false,sndT=null,sndScore=null;
+function sndTick(){if(!sndOn)return;const s=sndScore;
+  if(s!=null&&actx){const o=actx.createOscillator(),g=actx.createGain(),t=actx.currentTime;o.type='square';o.frequency.value=260+s*9;
+    g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.25,t+0.005);g.gain.exponentialRampToValueAtTime(0.0001,t+0.05);o.connect(g).connect(actx.destination);o.start(t);o.stop(t+0.06);
+    if(navigator.vibrate&&s>=60)navigator.vibrate(s>=75?25:12);}
+  sndT=setTimeout(sndTick,s==null?400:Math.max(70,1200-s*13));}
+function sndUpdate(){if(!sndOn)return;let la,ln;if(watch!=null&&here&&follow){[la,ln]=here;}else{const c=map.getCenter();la=c.lat;ln=c.lng;}
+  const sc=[...SCANS].reverse().find(x=>!x.hidden&&bil(x.grid.score,la,ln,x.grid)!=null);sndScore=sc?bil(sc.grid.score,la,ln,sc.grid):bil(G.score,la,ln);}
+function toggleSound(b){sndOn=!sndOn;b.classList.toggle('on',sndOn);
+  if(sndOn){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume();}catch(e){sndOn=false;b.classList.remove('on');return;}sndUpdate();sndTick();}
+  else{clearTimeout(sndT);}}
+map.on('move',sndUpdate);
 function nav(){
   if(!here)return; const P=J.picks.slice(0,3).map((p,k)=>({...p,n:String.fromCharCode(65+k)})).concat(SCANS.flatMap((x,q)=>x.hidden?[]:x.picks.map((p,k)=>({...p,n:`S${q+1}.${k+1}`})))).map(p=>({...p,d:dist(here[0],here[1],p.lat,p.lng)})).sort((a,b)=>a.d-b.d);
   const t=(navTarget&&P.find(p=>p.n===navTarget))||P.find(p=>p.d>8)||P[0]; const b=bearing(here[0],here[1],t.lat,t.lng);

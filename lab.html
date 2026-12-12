@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JalRekha visual lab</title>
+<style>
+:root{--deep:#0b3d4f;--aqua:#19b3c6;--ink:#10202a;--mute:#5b6b75;--bg:#f4f8f9}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;font:15px/1.5 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+header{background:var(--deep);color:#fff;padding:16px 14px 10px}
+header h1{margin:0;font-size:22px}header a{color:#9be7f0;font-size:13px}
+nav{display:flex;gap:6px;overflow-x:auto;padding:10px 12px;background:var(--deep);position:sticky;top:0;z-index:5}
+nav button{flex:none;border:0;border-radius:16px;padding:8px 13px;font-weight:700;font-size:13px;background:#ffffff26;color:#fff;min-height:36px}
+nav button.on{background:var(--aqua)}
+section{display:none;padding:12px}section.on{display:block}
+h2{font-size:18px;margin:4px 0 2px}.lead{color:#2c3b44;margin:0 0 8px;font-size:14px}
+.card{background:#fff;border-radius:14px;padding:10px}
+.note{font-size:12px;color:var(--mute);margin-top:6px}
+#three{width:100%;height:62vh;border-radius:14px;overflow:hidden;background:linear-gradient(#cfe8ee,#f4f8f9);touch-action:none}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;font-size:13px}
+.row button,.row select{border:0;border-radius:10px;padding:8px 12px;background:#e3ecf0;font-weight:700;font-size:14px;min-height:40px}
+input[type=range]{flex:1;min-width:120px}
+svg text{font-family:inherit}
+canvas{display:block;width:100%;height:auto;border-radius:12px}
+.legend{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;margin-top:6px}.legend span{display:inline-flex;align-items:center;gap:4px}.legend i{width:12px;height:12px;border-radius:3px;display:inline-block}
+table{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}td,th{padding:5px 6px;border-bottom:1px solid #e3ecf0;text-align:left}th{color:var(--mute);font-weight:600}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head>
+<body>
+<header><h1>Visual lab</h1><a href="./">← back to the map</a></header>
+<nav id="tabs">
+  <button data-t="v3d" class="on">3D land</button>
+  <button data-t="vsec">Underground slice</button>
+  <button data-t="vrad">Spot fingerprints</button>
+  <button data-t="vcer">Certainty map</button>
+  <button data-t="vsnd">Water sound</button>
+</nav>
+
+<section id="v3d" class="on">
+  <h2>Your land in 3D, coloured by score</h2>
+  <p class="lead">Drag to turn, pinch to zoom. Height is stretched so the 8 m slope is visible. Blue is strongest; the orange line is the mapped fracture.</p>
+  <div id="three"></div>
+  <div class="row"><label for="exag">Height stretch</label><input id="exag" type="range" min="2" max="30" value="12"><span id="exagV">12×</span>
+    <button id="spin">Auto-turn: on</button></div>
+  <div class="legend"><span><i style="background:#1565c0"></i>Strong 75+</span><span><i style="background:#1b9e5a"></i>Good 60–75</span><span><i style="background:#e0a100"></i>Fair 45–60</span><span><i style="background:#d64545"></i>Weak</span><span><i style="background:#ff8c00"></i>Fracture</span><span><i style="background:#fff;border:1px solid #999"></i>Your plot</span></div>
+</section>
+
+<section id="vsec">
+  <h2>What lies under spot A</h2>
+  <p class="lead">A slice through the ground. The top strip is the real surface from satellite height data. Below it is a schematic of Deccan basalt layers with CGWB and Bhuvan depth ranges, in feet.</p>
+  <div class="row"><select id="secLine"><option value="x">Across the fracture through A (NNE–SSW)</option><option value="a">Along the fracture, B to A</option></select></div>
+  <div class="card" style="margin-top:8px"><svg id="sec" viewBox="0 0 700 560" width="100%"></svg></div>
+  <p class="note">Layer depths are typical ranges, not measured at this spot. A resistivity survey along this same line would replace the schematic with real readings.</p>
+</section>
+
+<section id="vrad">
+  <h2>Spot fingerprints</h2>
+  <p class="lead">Each shape shows how a spot does on five measures. The bigger and rounder the shape, the better all-round the spot.</p>
+  <div class="card"><svg id="rad" viewBox="0 0 700 520" width="100%"></svg></div>
+  <table id="radT"></table>
+</section>
+
+<section id="vcer">
+  <h2>How sure is each spot?</h2>
+  <p class="lead">The fracture line can be ~100 m off and the weights are a judgement. This runs the score many times, shifting the fracture and the weights at random, and shows how often each square stays in the top 10%.</p>
+  <div class="card"><canvas id="cer" width="720" height="640"></canvas></div>
+  <div class="row"><label for="sig">Fracture position error</label><input id="sig" type="range" min="0" max="120" value="60" step="10"><span id="sigV">±60 m</span><button id="rerun">Run 600 times</button></div>
+  <div class="legend"><span><i style="background:#2b0a3d"></i>Top-10% almost always</span><span><i style="background:#c2407a"></i>Often</span><span><i style="background:#f6d0a0"></i>Rarely</span></div>
+  <table id="cerT"></table>
+</section>
+
+<section id="vsnd">
+  <h2>Walk by ear</h2>
+  <p class="lead">Like a metal detector: the clicks get faster and higher as the score under your finger rises. On the main map, the <b>Sound</b> button does the same as you walk or pan.</p>
+  <div class="card"><canvas id="snd" width="720" height="640" style="touch-action:none"></canvas></div>
+  <div class="row"><button id="sndOn">Start sound</button><span id="sndV">Drag your finger over the map</span></div>
+  <p class="note">On Android the phone also buzzes on each click. On iPhone, turn the silent switch off to hear it.</p>
+</section>
+
+<script src="data.js?v=10"></script>
+<script src="vendor/three.min.js"></script>
+<script src="vendor/OrbitControls.js"></script>
+<script src="lab.js?v=1"></script>
+</body></html>
