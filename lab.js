@@ -80,7 +80,7 @@ document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === b.dataset.t));
   init(b.dataset.t);
 });
-function init(t) { if (inited[t]) return; inited[t] = 1; ({ v3d: init3d, vsec: drawSec, vrad: drawRadar, vcer: drawCert, vsnd: initSound, vwt: initWt, vrain: initRain, vdrill: initDrill, vrep: initReport, var: initAR })[t](); }
+function init(t) { if (inited[t]) return; inited[t] = 1; ({ v3d: init3d, vsec: drawSec, vrad: drawRadar, vcer: drawCert, vsnd: initSound, vwt: initWt, vrain: initRain, vgw: initGW, vdrill: initDrill, vrep: initReport, var: initAR })[t](); }
 
 // ---------- 1. 3D land
 let three = null;
@@ -353,6 +353,86 @@ function logsCurve(s) {
   if (L.length < 3) return null;
   return { n: L.length, curve: d => L.filter(o => o.water && +o.water <= d).length / L.length };
 }
+
+// ---------- Underground flow
+function gwField(pull) {
+  // smooth the ground heavily (~120 m), flatten it (water table is a subdued copy of the land)
+  const E = G.elev, sig = 4, rad = 10, K = []; for (let d = -rad; d <= rad; d++) K.push(Math.exp(-d * d / (2 * sig * sig)));
+  const blur = (A, alongJ) => A.map((r, i) => r.map((_, j) => { let s = 0, w = 0; for (let d = -rad; d <= rad; d++) { const ii = alongJ ? i : i + d, jj = alongJ ? j + d : j; if (ii < 0 || jj < 0 || ii >= R || jj >= C) continue; s += A[ii][jj] * K[d + rad]; w += K[d + rad]; } return s / w; }));
+  const Zs = blur(blur(E, true), false), zm = Zs.flat().reduce((a, b) => a + b) / (R * C);
+  const Hd = Zs.map(r => r.map(v => zm + 0.6 * (v - zm)));
+  const dx = ST * MLNG, dy = ST * MLAT, V = [];
+  for (let i = 0; i < R; i++) { V.push([]); for (let j = 0; j < C; j++) {
+    const i0 = Math.max(0, i - 1), i1 = Math.min(R - 1, i + 1), j0 = Math.max(0, j - 1), j1 = Math.min(C - 1, j + 1);
+    let vx = -(Hd[i][j1] - Hd[i][j0]) / ((j1 - j0) * dx), vy = -(Hd[i1][j] - Hd[i0][j]) / ((i1 - i0) * dy);
+    const x = CX[i * C + j], y = CY[i * C + j];
+    if (!NOFR && pull > 0) { const d = frD(x, y); if (d < 250) { const u = frDir([x, y]), a = vx * u[0] + vy * u[1], k = pull * Math.exp(-d / 80); vx += k * a * u[0]; vy += k * a * u[1]; } }
+    V[i].push([vx, vy]);
+  } }
+  return { V, Hd };
+}
+function wellsFit() {
+  let L = []; try { L = JSON.parse(localStorage.getItem('jalrekha.logs.v1') || '[]'); } catch (e) { }
+  const W = L.filter(o => o.swl !== '' && o.swl != null && !isNaN(+o.swl)).map(o => ({ o, z: bil(G.elev, +o.lat, +o.lng) })).filter(w => w.z != null);
+  if (W.length < 3) return { n: W.length };
+  const P = W.map(w => { const [x, y] = xy(+w.o.lat, +w.o.lng); return [x, y, w.z - (+w.o.swl) * 0.3048]; });
+  // least-squares plane h = a + b x + c y
+  let S = [[0,0,0],[0,0,0],[0,0,0]], T = [0,0,0];
+  P.forEach(([x, y, h]) => { const r = [1, x, y]; for (let a = 0; a < 3; a++) { T[a] += r[a] * h; for (let b = 0; b < 3; b++) S[a][b] += r[a] * r[b]; } });
+  const det = m => m[0][0]*(m[1][1]*m[2][2]-m[1][2]*m[2][1]) - m[0][1]*(m[1][0]*m[2][2]-m[1][2]*m[2][0]) + m[0][2]*(m[1][0]*m[2][1]-m[1][1]*m[2][0]);
+  const D = det(S); if (Math.abs(D) < 1e-6) return { n: W.length, bad: true };
+  const sol = [0, 1, 2].map(k => det(S.map((r, i) => r.map((v, j) => j === k ? T[i] : v))) / D);
+  const gx = -sol[1], gy = -sol[2], g = Math.hypot(gx, gy);
+  return { n: W.length, gx, gy, grad: g, pts: W };
+}
+const brgOf = (vx, vy) => (Math.atan2(vx, vy) * 180 / Math.PI + 360) % 360;
+function initGW() {
+  const cv = document.getElementById('gwc'), sl = document.getElementById('gwF');
+  const draw = () => {
+    const pull = +sl.value; document.getElementById('gwFv').textContent = pull + '×';
+    const { V } = gwField(pull), fit = wellsFit();
+    const mags = V.flat().map(v => Math.hypot(...v)), mmax = Math.max(...mags) || 1;
+    mapCanvas(cv, (k, i, j) => rgbS(ramp(G.score[i][j]).map(c => Math.round(c * .45 + 255 * .55))), (g, P) => {
+      // arrows every 2nd cell
+      for (let i = 1; i < R; i += 2) for (let j = 1; j < C; j += 2) {
+        const [vx, vy] = V[i][j], m = Math.hypot(vx, vy); if (m < 1e-9) continue;
+        const [x, y] = P(G.lat0 + i * ST, G.lng0 + j * ST), Lp = 10 + 16 * Math.min(1, m / mmax), ux = vx / m, uy = -vy / m;
+        const t = Math.min(1, m / mmax); g.strokeStyle = g.fillStyle = `rgb(${Math.round(40 - 30 * t)},${Math.round(110 - 40 * t)},${Math.round(200 + 40 * t)})`; g.lineWidth = 2.5;
+        g.beginPath(); g.moveTo(x - ux * Lp / 2, y - uy * Lp / 2); g.lineTo(x + ux * Lp / 2, y + uy * Lp / 2); g.stroke();
+        const hx = x + ux * Lp / 2, hy = y + uy * Lp / 2; g.beginPath(); g.moveTo(hx, hy); g.lineTo(hx - ux * 8 - uy * 5, hy - uy * 8 + ux * 5); g.lineTo(hx - ux * 8 + uy * 5, hy - uy * 8 - ux * 5); g.closePath(); g.fill();
+      }
+      // upstream trace from each spot
+      SPOTS.forEach(s => {
+        let la = s.lat, ln = s.lng; g.strokeStyle = s.c; g.lineWidth = 3; g.setLineDash([7, 5]); g.beginPath(); let [px, py] = P(la, ln); g.moveTo(px, py);
+        for (let k = 0; k < 120; k++) {
+          const fi = (la - G.lat0) / ST, fj = (ln - G.lng0) / ST; if (fi < 0 || fj < 0 || fi > R - 1 || fj > C - 1) break;
+          const v = V[Math.round(fi)][Math.round(fj)], m = Math.hypot(...v); if (m < 1e-9) break;
+          la -= v[1] / m * 8 / MLAT; ln -= v[0] / m * 8 / MLNG; [px, py] = P(la, ln); g.lineTo(px, py);
+        }
+        g.stroke(); g.setLineDash([]);
+      });
+      // logged wells and measured direction
+      if (fit.pts) fit.pts.forEach(w => { const [x, y] = P(+w.o.lat, +w.o.lng); g.fillStyle = '#10202a'; g.beginPath(); g.arc(x, y, 7, 0, 7); g.fill(); });
+      if (fit.grad) { const m = Math.hypot(fit.gx, fit.gy), ux = fit.gx / m, uy = -fit.gy / m, x = cv.width - 80, y = 80;
+        g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, 52, 0, 7); g.fill(); g.strokeStyle = g.fillStyle = '#10202a'; g.lineWidth = 6;
+        g.beginPath(); g.moveTo(x - ux * 36, y - uy * 36); g.lineTo(x + ux * 30, y + uy * 30); g.stroke();
+        g.beginPath(); g.moveTo(x + ux * 42, y + uy * 42); g.lineTo(x + ux * 22 - uy * 12, y + uy * 22 + ux * 12); g.lineTo(x + ux * 22 + uy * 12, y + uy * 22 - ux * 12); g.closePath(); g.fill();
+        g.font = 'bold 13px sans-serif'; g.textAlign = 'center'; g.fillText('Measured', x, y + 70); }
+      g.fillStyle = '#10202a'; g.font = 'bold 15px sans-serif'; g.textAlign = 'left'; g.fillText('N ↑', 14, 22);
+    });
+    // summary
+    const avg = V.flat().reduce((a, v) => [a[0] + v[0], a[1] + v[1]], [0, 0]), b = brgOf(...avg);
+    const spotTxt = SPOTS.slice(0, 3).map(s => { const fi = Math.round((s.lat - G.lat0) / ST), fj = Math.round((s.lng - G.lng0) / ST); const v = V[Math.min(R - 1, Math.max(0, fi))][Math.min(C - 1, Math.max(0, fj))]; return `${spotName(s)}: towards ${dirName(Math.round(brgOf(...v)))}`; }).join(' · ');
+    let t = `<b>Estimated general flow: towards the ${dirName(Math.round(b))} (${Math.round(b)}°).</b> ${spotTxt}.<br>`;
+    if (fit.grad) { const mb = brgOf(fit.gx, fit.gy), diff = Math.abs(((mb - b + 540) % 360) - 180);
+      t += `<b>Measured from ${fit.n} logged wells: towards the ${dirName(Math.round(mb))} (${Math.round(mb)}°), water table falls about ${(fit.grad * 1000).toFixed(1)} m per km.</b> ${diff < 45 ? 'This agrees with the estimate.' : 'This differs from the estimate by ' + Math.round(diff) + '°; trust the measured direction.'}`; }
+    else t += `For a measured direction, log at least 3 wells within this map with <i>water level now (not pumping)</i>, measured on the same morning. ${fit.n ? fit.n + ' so far.' : ''}`;
+    t += '<br>The estimate assumes groundwater follows the land slope, which is usually true in Deccan basalt but not always. Pumping nearby can reverse flow locally in summer.';
+    document.getElementById('gwOut').innerHTML = t;
+  };
+  sl.oninput = draw; draw();
+}
+
 function initDrill() { const sel = fillSpotSelect('drSpot'); sel.onchange = drawDrill; const r = document.getElementById('drD'); r.oninput = drawDrill; r.value = 300; drawDrill(); }
 function drawDrill() {
   const svg = document.getElementById('drill'); svg.innerHTML = '';

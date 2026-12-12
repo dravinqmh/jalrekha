@@ -39,6 +39,7 @@ table{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}td,th{pa
   <button data-t="vsnd">Water sound</button>
   <button data-t="vwt">Weights</button>
   <button data-t="vrain">Rain flow</button>
+  <button data-t="vgw">Underground flow</button>
   <button data-t="vdrill">Drill sim</button>
   <button data-t="vrep">Survey report</button>
   <button data-t="var">Camera arrow</button>
@@ -101,6 +102,14 @@ table{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}td,th{pa
   <div class="row"><button id="rainGo">Make it rain</button><button id="rainClr">Clear pools</button><span id="rainV"></span></div>
 </section>
 
+<section id="vgw">
+  <h2>Which way the underground water moves</h2>
+  <p class="lead">Arrows show the likely direction of groundwater flow. The water table is estimated as a flattened copy of the land surface, and flow is pulled along the mapped fractures, which act as channels in basalt. Dashed lines trace where the water reaching each spot comes from.</p>
+  <div class="card"><canvas id="gwc" width="720" height="640"></canvas></div>
+  <div class="row"><label for="gwF">Fracture pull</label><input id="gwF" type="range" min="0" max="4" step="0.5" value="2"><span id="gwFv">2×</span></div>
+  <div id="gwOut" class="note"></div>
+</section>
+
 <section id="vdrill">
   <h2>Drill simulator</h2>
   <p class="lead">Pick a spot, then drag the depth. See which layers the bit passes and the estimated chance of having hit water by that depth.</p>
@@ -158,5 +167,5 @@ table{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}td,th{pa
 </script>
 <script src="vendor/three.min.js"></script>
 <script src="vendor/OrbitControls.js"></script>
-<script src="lab.js?v=4"></script>
+<script src="lab.js?v=5"></script>
 </body></html>
