@@ -7,6 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="JalRekha">
 <link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>JalRekha – borewell finder</title>
 <link rel="stylesheet" href="leaflet.css">
 <style>
@@ -152,6 +153,7 @@ input,select,textarea{width:100%;font-size:16px;padding:9px;border:1px solid #cc
   <p><b>Depth</b> comes from CGWB's test borewells in Ashti taluka (122–200 m deep; water-bearing zones logged at 5–159 m). Logs you add within 1.5 km show their own median.</p>
   <p><b>Scan here</b> runs the same method live for about 660 m around you (or around the map centre): ground height from Terrarium tiles (SRTM-based), fractures from ISRO Bhuvan (Maharashtra only). Scans use the point under the crosshair at the centre of the map, so pan anywhere first. Scans are saved on this phone. Outside Ashti, the depth shown is the Ashti figure as a rough guide.</p>
   <p>Japan's ASTER height data was checked too, but over this flat land it disagreed with SRTM (correlation 0.13), so it isn't used.</p>
+  <p><b>Screening, not a guarantee.</b> Get a resistivity survey on the chosen spot before drilling. <a href="about.html">Terms, privacy and accuracy (English, मराठी, हिंदी)</a></p>
   <button class="btn" onclick="this.closest('dialog').close()">Close</button></dialog>
 
 <script src="leaflet.js"></script>
@@ -385,6 +387,13 @@ document.getElementById('scoreBox').onclick=()=>document.getElementById('sheet')
 document.getElementById('bAbout').onclick=()=>document.getElementById('dAbout').showModal();
 show(J.picks[0].lat,J.picks[0].lng,'best spot');
 }
+</script>
+<div id="firstrun" style="display:none;position:fixed;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom) + 10px);z-index:3000;background:#fff;border-radius:14px;box-shadow:0 6px 24px #0006;padding:14px 14px 12px;font-size:14px">
+<b>JalRekha ranks likely water spots. It cannot promise water.</b><br>Use it to choose where to survey, then get a resistivity survey before drilling. Your location and scans stay on this phone.
+<div style="display:flex;gap:10px;margin-top:10px;align-items:center"><a href="about.html" style="color:#0b3d4f">Details · मराठी · हिंदी</a><button class="btn" style="margin-left:auto" onclick="try{localStorage.setItem('jalrekha.ack','1')}catch(e){};this.closest('#firstrun').remove()">I understand</button></div></div>
+<script>
+try{if(!localStorage.getItem('jalrekha.ack'))document.getElementById('firstrun').style.display='block'}catch(e){}
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
 </html>
