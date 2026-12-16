@@ -442,12 +442,18 @@ if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceW
     const wait=Math.max(0,1100-(Date.now()-last));if(wait)await new Promise(r=>setTimeout(r,wait));last=Date.now();
     if(ctl)ctl.abort();ctl=new AbortController();msg('Searching…');
     try{
-      const u='https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=in&limit=8&addressdetails=1&polygon_geojson=1&polygon_threshold=0.0005&accept-language=en&q='+encodeURIComponent(t);
-      const r=await fetch(u,{signal:ctl.signal});if(!r.ok)throw new Error(r.status);const a=await r.json();
+      const wantTal=/\b(taluka|taluk|tahsil|tehsil|tq)\b/i.test(t),wantDist=/\bdistrict\b/i.test(t);
+      const clean=t.replace(/\b(taluka|taluk|tahsil|tehsil|tq|district)\b\.?/ig,' ').replace(/\s+/g,' ').trim()||t;
+      const c0=map.getCenter(),vb=[c0.lng-2,c0.lat+2,c0.lng+2,c0.lat-2].map(v=>v.toFixed(3)).join(',');
+      const u='https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=in&limit=8&addressdetails=1&polygon_geojson=1&polygon_threshold=0.0005&accept-language=en&viewbox='+vb+'&q='+encodeURIComponent(clean);
+      const r=await fetch(u,{signal:ctl.signal});if(!r.ok)throw new Error(r.status);let a=await r.json();
+      const rank=x=>(wantTal&&x.addresstype==='county'?-2:0)+(wantDist&&x.addresstype==='state_district'?-2:0);
+      a=a.map((x,k)=>[x,k]).sort((p,q)=>rank(p[0])-rank(q[0])||p[1]-q[1]).map(p=>p[0]);
       ul.innerHTML='';if(!a.length){msg('No place found. Try the village name with the district, e.g. "Dhamangaon, Beed".');return;}
       a.forEach(x=>{const li=document.createElement('li'),ad=x.address||{};
-        const kind=(x.addresstype||x.type||'').replace(/_/g,' ');
-        const where=[ad.county||ad.state_district,ad.state].filter(Boolean).join(', ');
+        const K={county:'Taluka',state_district:'District',city_district:'Area',suburb:'Area',hamlet:'Hamlet'},at=x.addresstype||x.type||'';
+        const kind=K[at]||at.replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());
+        const where=[at!=='county'&&ad.county?ad.county+' taluka':'',at!=='state_district'?ad.state_district:'',ad.state].filter(Boolean).join(', ');
         li.innerHTML=`<b></b><span></span>`;li.querySelector('b').textContent=x.name||x.display_name.split(',')[0];
         li.querySelector('span').textContent=[kind,where].filter(Boolean).join(' · ');
         li.onclick=()=>go(x.name||x.display_name.split(',')[0],+x.lat,+x.lon,x.boundingbox&&x.boundingbox.map(Number),x.geojson);ul.appendChild(li);});
