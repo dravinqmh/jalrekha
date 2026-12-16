@@ -1,5 +1,5 @@
 // JalRekha service worker: app works offline; map tiles cached as you view them.
-const V='jr-v14';
+const V='jr-v15';
 const SHELL=['./','index.html','lab.html','about.html','analysis.html','leaflet.css','leaflet.js','data.js?v=11','scan.js?v=12','data.js?v=10','lab.js?v=5','vendor/three.min.js','vendor/OrbitControls.js','manifest.json','icon.png','icon-192.png'];
 const TILE=/arcgisonline\.com|elevation-tiles-prod|tile\.openstreetmap/;
 const TMAX=1500;

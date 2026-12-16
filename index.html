@@ -63,13 +63,29 @@ input,select,textarea{width:100%;font-size:16px;padding:9px;border:1px solid #cc
 .drow .t{flex:1;min-width:0}.drow .t b{display:block;font-size:14px}
 .drow button{border:0;border-radius:10px;padding:8px 10px;min-height:40px;font-weight:700;background:#e3ecf0;color:#10202a}
 .drow button.del{color:#d64545}.drow.off .t{opacity:.45}
+#bSearch{margin-left:auto;pointer-events:auto;border:0;background:#0006;color:#fff;border-radius:14px;padding:4px 11px;font-size:13px;font-weight:600}
+#gps{margin-left:0}
+#srch{position:fixed;z-index:2500;top:0;left:0;right:0;padding:calc(env(safe-area-inset-top) + 8px) 10px 10px;background:#0b3d4f;display:none;box-shadow:0 6px 20px #0005}
+#srch.on{display:block}
+#srch .bar{display:flex;gap:8px}
+#srch input{flex:1;font-size:16px;padding:10px 12px;border-radius:12px;border:0;min-width:0}
+#srch .x{border:0;background:#ffffff26;color:#fff;border-radius:12px;padding:0 14px;font-size:15px}
+#sres{list-style:none;margin:8px 0 0;padding:0;max-height:55vh;overflow:auto}
+#sres li{background:#fff;border-radius:10px;padding:9px 11px;margin-bottom:6px;cursor:pointer}
+#sres li b{display:block;font-size:14.5px}#sres li span{font-size:12px;color:var(--mute)}
+#sres .msg{background:transparent;color:#cfe;cursor:default;font-size:13px}
+#placeTag{position:fixed;z-index:1000;left:8px;top:calc(env(safe-area-inset-top) + 104px);background:#0b3d4fe6;color:#fff;border-radius:14px;padding:5px 8px 5px 12px;font-size:13px;display:none;align-items:center;gap:8px;max-width:calc(100vw - 130px)}
+#placeTag span{line-height:1.3}
+#placeTag button{border:0;background:#ffffff30;color:#fff;border-radius:10px;padding:2px 8px}
 </style>
 </head>
 <body>
 <div id="map"></div>
 <div id="xh" aria-hidden="true"></div>
 <div id="tap" hidden><button id="tapX" aria-label="Close">×</button><div id="tapBody"></div></div>
-<header><div><h1>JalRekha</h1><small>Borewell spot finder · Ashti farm</small></div><span id="gps">GPS off</span></header>
+<header><div><h1>JalRekha</h1><small>Borewell spot finder · Ashti farm</small></div><button id="bSearch" aria-label="Search a place">🔍 Search</button><span id="gps">GPS off</span></header>
+<div id="srch"><div class="bar"><input id="sq" type="search" placeholder="Village, town, taluka or 19.01, 75.14" autocomplete="off" enterkeyhint="search"><button class="x" id="sx">Close</button></div><ul id="sres"></ul></div>
+<div id="placeTag"><span id="placeName"></span><button id="placeClr" aria-label="Clear place">✕</button></div>
 <div class="chips" id="chips"></div>
 <div class="lg"><div><s style="background:#1565c0"></s>Strong 75+</div><div><s style="background:#1b9e5a"></s>Good 60–75</div><div><s style="background:#e0a100"></s>Fair 45–60</div><div><s style="background:#d64545"></s>Weak</div><div><s style="background:#ff8c00;height:3px"></s>Fracture</div></div>
 
@@ -164,6 +180,7 @@ input,select,textarea{width:100%;font-size:16px;padding:9px;border:1px solid #cc
 {
 const J=window.JR, G=J.grid, M_LAT=110574, M_LNG=111320*Math.cos(19.01*Math.PI/180);
 const map=L.map('map',{zoomControl:false,attributionControl:true}).setView([19.0122,75.1402],17);
+window.JRmap=map;
 const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:19,attribution:'Esri imagery · ISRO Bhuvan · NASA SRTM · CGWB'}).addTo(map);
 const bhuvanZones=L.tileLayer.wms('https://bhuvan-vec1.nrsc.gov.in/bhuvan/wms',{layers:'gw:MH_LGEOM',format:'image/png',transparent:true,opacity:.55,maxZoom:20});
 const bhuvanFr=L.tileLayer.wms('https://bhuvan-vec1.nrsc.gov.in/bhuvan/wms',{layers:'gw:MH_STRU1',format:'image/png',transparent:true,maxZoom:20});
@@ -396,6 +413,49 @@ show(J.picks[0].lat,J.picks[0].lng,'best spot');
 <script>
 try{if(!localStorage.getItem('jalrekha.ack'))document.getElementById('firstrun').style.display='block'}catch(e){}
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+<script>
+// ---- Place search (OpenStreetMap Nominatim; India only)
+(function(){
+  const map=window.JRmap;
+  const box=document.getElementById('srch'),q=document.getElementById('sq'),ul=document.getElementById('sres'),tag=document.getElementById('placeTag');
+  let timer=null,ctl=null,shape=null,last=0;
+  const msg=t=>{ul.innerHTML='';const li=document.createElement('li');li.className='msg';li.textContent=t;ul.appendChild(li);};
+  const open=()=>{box.classList.add('on');q.focus();if(!q.value)msg('Type a village, town, taluka or district. You can also paste coordinates.');};
+  const close=()=>{box.classList.remove('on');q.blur();};
+  document.getElementById('bSearch').onclick=open;document.getElementById('sx').onclick=close;
+  const clearShape=()=>{if(shape){map.removeLayer(shape);shape=null;}tag.style.display='none';};
+  document.getElementById('placeClr').onclick=clearShape;
+  function go(name,lat,lng,bbox,geo){
+    clearShape();close();
+    if(geo&&geo.type&&geo.type!=='Point'){shape=L.geoJSON(geo,{style:{color:'#19b3c6',weight:3,dashArray:'8 6',fill:true,fillOpacity:.06},interactive:false}).addTo(map);}
+    if(bbox){const b=L.latLngBounds([bbox[0],bbox[2]],[bbox[1],bbox[3]]);if(b.getNorth()-b.getSouth()>0.004)map.fitBounds(b,{padding:[30,30]});else map.setView([lat,lng],17);}
+    else map.setView([lat,lng],17);
+    document.getElementById('placeName').textContent=name+(map.getZoom()<15?' · zoom in to a field, then Scan here':' · line up the crosshair, then Scan here');
+    tag.style.display='flex';
+  }
+  function coords(t){const m=t.match(/^\s*(-?\d{1,2}(?:\.\d+)?)\s*[, ]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/);return m?[+m[1],+m[2]]:null;}
+  async function search(t){
+    const c=coords(t);
+    if(c){ul.innerHTML='';const li=document.createElement('li');li.innerHTML=`<b>Go to ${c[0]}, ${c[1]}</b><span>Coordinates</span>`;li.onclick=()=>go(`${c[0]}, ${c[1]}`,c[0],c[1]);ul.appendChild(li);return;}
+    if(t.length<3){msg('Keep typing…');return;}
+    const wait=Math.max(0,1100-(Date.now()-last));if(wait)await new Promise(r=>setTimeout(r,wait));last=Date.now();
+    if(ctl)ctl.abort();ctl=new AbortController();msg('Searching…');
+    try{
+      const u='https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=in&limit=8&addressdetails=1&polygon_geojson=1&polygon_threshold=0.0005&accept-language=en&q='+encodeURIComponent(t);
+      const r=await fetch(u,{signal:ctl.signal});if(!r.ok)throw new Error(r.status);const a=await r.json();
+      ul.innerHTML='';if(!a.length){msg('No place found. Try the village name with the district, e.g. "Dhamangaon, Beed".');return;}
+      a.forEach(x=>{const li=document.createElement('li'),ad=x.address||{};
+        const kind=(x.addresstype||x.type||'').replace(/_/g,' ');
+        const where=[ad.county||ad.state_district,ad.state].filter(Boolean).join(', ');
+        li.innerHTML=`<b></b><span></span>`;li.querySelector('b').textContent=x.name||x.display_name.split(',')[0];
+        li.querySelector('span').textContent=[kind,where].filter(Boolean).join(' · ');
+        li.onclick=()=>go(x.name||x.display_name.split(',')[0],+x.lat,+x.lon,x.boundingbox&&x.boundingbox.map(Number),x.geojson);ul.appendChild(li);});
+    }catch(e){if(e.name!=='AbortError')msg(navigator.onLine?'Search is not responding. Try again in a moment.':'You are offline. Search needs internet.');}
+  }
+  q.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>search(q.value.trim()),600);});
+  q.addEventListener('keydown',e=>{if(e.key==='Enter'){clearTimeout(timer);search(q.value.trim());}if(e.key==='Escape')close();});
+})();
 </script>
 </body>
 </html>
