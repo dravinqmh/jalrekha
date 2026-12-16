@@ -1,5 +1,5 @@
 // JalRekha service worker: app works offline; map tiles cached as you view them.
-const V='jr-v15';
+const V='jr-v16';
 const SHELL=['./','index.html','lab.html','about.html','analysis.html','leaflet.css','leaflet.js','data.js?v=11','scan.js?v=12','data.js?v=10','lab.js?v=5','vendor/three.min.js','vendor/OrbitControls.js','manifest.json','icon.png','icon-192.png'];
 const TILE=/arcgisonline\.com|elevation-tiles-prod|tile\.openstreetmap/;
 const TMAX=1500;
@@ -16,6 +16,6 @@ self.addEventListener('fetch',e=>{
   }
   if(/supabase\.co/.test(u))return; // live Bhuvan proxy: network only
   if(new URL(u).origin===location.origin){ // app files: network first, fall back to cache
-    e.respondWith(fetch(r).then(res=>{if(res.ok){const cp=res.clone();caches.open(V).then(c=>c.put(r,cp))}return res}).catch(()=>caches.match(r,{ignoreSearch:false}).then(h=>h||caches.match('index.html'))));
+    e.respondWith(fetch(r,{cache:'no-cache'}).then(res=>{if(res.ok){const cp=res.clone();caches.open(V).then(c=>c.put(r,cp))}return res}).catch(()=>caches.match(r,{ignoreSearch:false}).then(h=>h||caches.match('index.html'))));
   }
 });
