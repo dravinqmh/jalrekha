@@ -80,7 +80,7 @@ document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === b.dataset.t));
   init(b.dataset.t);
 });
-function init(t) { if (inited[t]) return; inited[t] = 1; ({ v3d: init3d, vsec: drawSec, vrad: drawRadar, vcer: drawCert, vsnd: initSound, vwt: initWt, vrain: initRain, vgw: initGW, vdrill: initDrill, vrep: initReport, var: initAR })[t](); }
+function init(t) { if (inited[t]) return; inited[t] = 1; ({ v3d: init3d, vsec: drawSec, vrad: drawRadar, vcer: drawCert, vsnd: initSound, vwt: initWt, vrain: initRain, vgw: initGW, vgreen: initGreen, vdrill: initDrill, vrep: initReport, var: initAR })[t](); }
 
 // ---------- 1. 3D land
 let three = null;
@@ -431,6 +431,128 @@ function initGW() {
     document.getElementById('gwOut').innerHTML = t;
   };
   sl.oninput = draw; draw();
+}
+
+
+// ---------- Summer green check (Sentinel-2 NDVI, Earth Search / AWS open data)
+function loadGT() { return window.GeoTIFF ? Promise.resolve() : new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'vendor/geotiff.js'; sc.onload = ok; sc.onerror = no; document.head.appendChild(sc); }); }
+function utm43(lat, lon) { const a = 6378137, f = 1 / 298.257223563, k0 = 0.9996, e2 = f * (2 - f), ep2 = e2 / (1 - e2), l0 = 75 * Math.PI / 180, ph = lat * Math.PI / 180, la = lon * Math.PI / 180,
+  N = a / Math.sqrt(1 - e2 * Math.sin(ph) ** 2), T = Math.tan(ph) ** 2, C2 = ep2 * Math.cos(ph) ** 2, A = Math.cos(ph) * (la - l0),
+  M = a * ((1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * e2 ** 3 / 256) * ph - (3 * e2 / 8 + 3 * e2 * e2 / 32 + 45 * e2 ** 3 / 1024) * Math.sin(2 * ph) + (15 * e2 * e2 / 256 + 45 * e2 ** 3 / 1024) * Math.sin(4 * ph) - (35 * e2 ** 3 / 3072) * Math.sin(6 * ph));
+  return [k0 * N * (A + (1 - T + C2) * A ** 3 / 6 + (5 - 18 * T + T * T + 72 * C2 - 58 * ep2) * A ** 5 / 120) + 500000,
+    k0 * (M + N * Math.tan(ph) * (A * A / 2 + (5 - T + 9 * C2 + 4 * C2 * C2) * A ** 4 / 24 + (61 - 58 * T + T * T + 600 * C2 - 330 * ep2) * A ** 6 / 720))]; }
+function greenBox() { const pad = J.isScan ? 0.003 : 0.008, s = G.lat0 - pad, w = G.lng0 - pad, n = G.lat0 + (R - 1) * ST + pad, e = G.lng0 + (C - 1) * ST + pad; return { s, w, n, e }; }
+const gKey = () => 'jalrekha.green.' + (J.isScan ? new URLSearchParams(location.search).get('scan') : 'farm') + '.' + document.getElementById('gnSeason').value;
+async function runGreen() {
+  const st = document.getElementById('gnStat'), btn = document.getElementById('gnRun'), months = document.getElementById('gnSeason').value.split(',').map(Number);
+  btn.disabled = true; const say = t => st.textContent = t;
+  try {
+    await loadGT(); const B = greenBox();
+    say('Finding clear satellite images…');
+    let url = `https://earth-search.aws.element84.com/v1/search?collections=sentinel-2-l2a&bbox=${B.w},${B.s},${B.e},${B.n}&limit=200`, F = [];
+    for (let k = 0; k < 10 && url; k++) { const j = await fetch(url).then(r => r.json()); F.push(...j.features); url = (j.links || []).find(l => l.rel === 'next')?.href; }
+    const seen = new Set(), SC = [];
+    F.filter(f => f.properties['eo:cloud_cover'] < 10 && months.includes(+f.properties.datetime.slice(5, 7)) && f.assets.red && f.assets.nir && f.assets.scl)
+      .sort((a, b) => a.properties.datetime < b.properties.datetime ? -1 : 1)
+      .forEach(f => { const d = f.properties.datetime.slice(0, 10); if (seen.has(d)) return; seen.add(d); SC.push(f); });
+    if (!SC.length) throw new Error('no clear images found');
+    const [x0, y0] = utm43(B.s, B.w), [x1, y1] = utm43(B.n, B.e), bb = [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)];
+    const W = Math.round((bb[2] - bb[0]) / 20), H = Math.round((bb[3] - bb[1]) / 20), NP = W * H;
+    const sumA = new Float32Array(NP), cnt = new Uint16Array(NP), top = new Uint16Array(NP), sumN = new Float32Array(NP), byYear = {};
+    let done = 0, used = 0, mb = 0;
+    const one = async f => {
+      const p = f.properties, base = parseFloat(p['s2:processing_baseline'] || '0'), off = (base >= 4 && p['earthsearch:boa_offset_applied'] !== true) ? 1000 : 0;
+      const rd = async (href, rs) => { const t = await GeoTIFF.fromUrl(href, { allowFullFile: false }); return (await t.readRasters({ bbox: bb, width: W, height: H, resampleMethod: rs, interleave: false }))[0]; };
+      const [r, n, sc] = await Promise.all([rd(f.assets.red.href, 'bilinear'), rd(f.assets.nir.href, 'bilinear'), rd(f.assets.scl.href, 'nearest')]);
+      const nd = new Float32Array(NP).fill(NaN), vals = [];
+      for (let k = 0; k < NP; k++) { const c = sc[k]; if (!(c === 4 || c === 5 || c === 6 || c === 7)) continue; const R0 = r[k] - off, N0 = n[k] - off; if (R0 <= 0 || N0 <= 0) continue; const v = (N0 - R0) / (N0 + R0); nd[k] = v; vals.push(v); }
+      if (vals.length < NP * 0.6) return; // too cloudy over the farm
+      vals.sort((a, b) => a - b); const med = vals[vals.length >> 1], p85 = vals[Math.floor(vals.length * 0.85)], y = p.datetime.slice(0, 4);
+      for (let k = 0; k < NP; k++) { const v = nd[k]; if (isNaN(v)) continue; sumA[k] += v - med; sumN[k] += v; cnt[k]++; if (v >= p85) top[k]++; }
+      (byYear[y] = byYear[y] || []).push({ nd, med }); used++;
+    };
+    const q = SC.slice(); const worker = async () => { while (q.length) { const f = q.shift(); try { await one(f); } catch (e) { } done++; say(`Reading satellite images: ${done} of ${SC.length} (${used} clear over the farm)…`); } };
+    await Promise.all([worker(), worker(), worker()]);
+    if (used < 3) throw new Error('too few clear images');
+    // per-pixel results on the 20 m grid
+    const px = new Array(NP);
+    for (let i = 0; i < H; i++) for (let j = 0; j < W; j++) { const k = i * W + j;
+      const ux = bb[0] + (j + .5) * 20, uy = bb[3] - (i + .5) * 20, la = B.s + (B.n - B.s) * (uy - bb[1]) / (bb[3] - bb[1]), ln = B.w + (B.e - B.w) * (ux - bb[0]) / (bb[2] - bb[0]);
+      px[k] = { la, ln, xy: xy(la, ln), anom: cnt[k] ? sumA[k] / cnt[k] : NaN, ndvi: cnt[k] ? sumN[k] / cnt[k] : NaN, pers: cnt[k] ? top[k] / cnt[k] : NaN }; }
+    // yearly near-vs-far
+    const years = Object.keys(byYear).sort().map(y => { let nS = 0, nC = 0, fS = 0, fC = 0;
+      byYear[y].forEach(({ nd, med }) => { for (let k = 0; k < NP; k++) { const v = nd[k]; if (isNaN(v)) continue; const d = frD(...px[k].xy); if (d < 100) { nS += v - med; nC++; } else if (d > 300 && d < 1500) { fS += v - med; fC++; } } });
+      return { y, near: nC ? nS / nC : null, far: fC ? fS / fC : null, n: byYear[y].length }; });
+    const res = { when: new Date().toISOString().slice(0, 10), months, nScenes: used, nFound: SC.length, W, H, B, years,
+      anom: px.map(p => isNaN(p.anom) ? null : +p.anom.toFixed(4)), pers: px.map(p => isNaN(p.pers) ? null : +p.pers.toFixed(3)), ndvi: px.map(p => isNaN(p.ndvi) ? null : +p.ndvi.toFixed(3)) };
+    try { localStorage.setItem(gKey(), JSON.stringify(res)); } catch (e) { }
+    window.JR_GREEN = res; showGreen(res);
+    say(`Done: ${used} clear images (${res.years[0]?.y}–${res.years[res.years.length - 1]?.y}). Saved on this device.`);
+  } catch (e) { say('Could not finish: ' + (e.message || e) + '. Check the internet connection and try again.'); }
+  btn.disabled = false;
+}
+function greenStats(res) {
+  const { W, H, B } = res, pts = [];
+  for (let i = 0; i < H; i++) for (let j = 0; j < W; j++) { const k = i * W + j; if (res.anom[k] == null) continue;
+    const la = B.n - (i + .5) / H * (B.n - B.s), ln = B.w + (j + .5) / W * (B.e - B.w), [x, y] = xy(la, ln); pts.push({ k, la, ln, x, y, a: res.anom[k], p: res.pers[k] }); }
+  const bins = [[0, 50], [50, 100], [100, 200], [200, 400], [400, 800], [800, 1600]];
+  const at = (sx, sy) => { const b = bins.map(() => ({ s: 0, ps: 0, n: 0 })); let nS = 0, nC = 0, fS = 0, fC = 0;
+    pts.forEach(p => { const d = frD(p.x, p.y, sx, sy); const bi = bins.findIndex(([a, c]) => d >= a && d < c); if (bi >= 0) { b[bi].s += p.a; b[bi].ps += p.p; b[bi].n++; } if (d < 100) { nS += p.a; nC++; } else if (d > 300 && d < 1500) { fS += p.a; fC++; } });
+    return { b, diff: nC && fC ? nS / nC - fS / fC : null, nN: nC, nF: fC }; };
+  const real = at(0, 0);
+  // control: same test with the fracture lines moved 300–900 m in random directions
+  let rnd = 1; const rand = () => (rnd = (rnd * 16807) % 2147483647) / 2147483647, ctrl = [];
+  if (!NOFR) for (let t = 0; t < 40; t++) { const a = rand() * 6.283, d = 300 + rand() * 600, c = at(Math.cos(a) * d, Math.sin(a) * d); if (c.diff != null && c.nN > 30) ctrl.push(c.diff); }
+  const better = ctrl.filter(v => v >= real.diff).length;
+  return { pts, bins, real, ctrl, rank: ctrl.length ? (better + 1) / (ctrl.length + 1) : null };
+}
+function showGreen(res) {
+  const S = greenStats(res), { W, H, B } = res;
+  // map
+  const cv = document.getElementById('gnMap'), g = cv.getContext('2d'), wm = (B.e - B.w) * MLNG, hm = (B.n - B.s) * MLAT, sc = Math.min(cv.width / wm, cv.height / hm);
+  const ox = (cv.width - wm * sc) / 2, oy = (cv.height - hm * sc) / 2, P = (la, ln) => [ox + (ln - B.w) * MLNG * sc, oy + (B.n - la) * MLAT * sc];
+  g.clearRect(0, 0, cv.width, cv.height); const cw = wm * sc / W + 1, chh = hm * sc / H + 1;
+  const col = v => { if (v == null) return '#ddd'; const t = Math.max(0, Math.min(1, v / 0.6)), a = [[245, 235, 210], [200, 220, 140], [90, 170, 80], [20, 100, 40]], f = t * 3, i = Math.min(2, Math.floor(f)), u = f - i; return rgbS(a[i].map((c, z) => Math.round(c + (a[i + 1][z] - c) * u))); };
+  for (let i = 0; i < H; i++) for (let j = 0; j < W; j++) { g.fillStyle = col(res.pers[i * W + j]); g.fillRect(ox + j * cw - .5, oy + i * chh - .5, cw, chh); }
+  g.lineWidth = 3; g.strokeStyle = '#ff6a00'; g.setLineDash([10, 6]);
+  J.lines.forEach(l => { g.beginPath(); l.forEach((p, k) => { const [x, y] = P(...p); k ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke(); });
+  if (J.frPts) { g.fillStyle = '#ff6a00'; J.frPts.forEach(p => { const [x, y] = P(...p); g.fillRect(x - 2, y - 2, 4, 4); }); }
+  g.setLineDash([5, 5]); g.strokeStyle = '#1565c0'; g.lineWidth = 2.5; g.beginPath(); J.plot.forEach((p, k) => { const [x, y] = P(...p); k ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); g.stroke(); g.setLineDash([]);
+  SPOTS.forEach(s => { const [x, y] = P(s.lat, s.lng); g.fillStyle = '#fff'; g.strokeStyle = s.c; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 12, 0, 7); g.fill(); g.stroke(); g.fillStyle = '#10202a'; g.font = 'bold 12px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(s.n, x, y); });
+  g.fillStyle = '#10202acc'; g.fillRect(8, cv.height - 34, 330, 26); g.fillStyle = '#fff'; g.font = '13px sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle';
+  g.fillText('Darker green = among the greenest in more summers', 16, cv.height - 21); g.font = 'bold 15px sans-serif'; g.fillStyle = '#10202a'; g.fillText('N ↑', 14, 20);
+  // chart: summer greenness vs distance to fracture
+  const c2 = document.getElementById('gnChart'), h = c2.getContext('2d'); h.clearRect(0, 0, c2.width, c2.height);
+  const bars = S.real.b.map((b, k) => ({ lab: S.bins[k][1] >= 1600 ? '800+ m' : `${S.bins[k][0]}–${S.bins[k][1]} m`, v: b.n ? b.ps / b.n * 100 : null, n: b.n })).filter(b => b.v != null && b.n >= 5);
+  const vmax = Math.max(...bars.map(b => b.v), 20), bw = (c2.width - 80) / bars.length;
+  h.font = 'bold 15px sans-serif'; h.fillStyle = '#10202a'; h.textAlign = 'left'; h.fillText('Share of summers among the greenest 15%, by distance from fracture', 12, 22);
+  bars.forEach((b, k) => { const x = 60 + k * bw, bh = (c2.height - 110) * b.v / vmax, y = c2.height - 60 - bh; h.fillStyle = k < 2 ? '#2e8b57' : '#9bbf8a'; h.fillRect(x + 8, y, bw - 16, bh);
+    h.fillStyle = '#10202a'; h.font = 'bold 14px sans-serif'; h.textAlign = 'center'; h.fillText(b.v.toFixed(0) + '%', x + bw / 2, y - 8); h.font = '12px sans-serif'; h.fillText(b.lab, x + bw / 2, c2.height - 40); h.fillStyle = '#5b6b75'; h.fillText(`${b.n} px`, x + bw / 2, c2.height - 22); });
+  h.strokeStyle = '#999'; h.setLineDash([6, 5]); const yb = c2.height - 60 - (c2.height - 110) * 15 / vmax; h.beginPath(); h.moveTo(56, yb); h.lineTo(c2.width - 16, yb); h.stroke(); h.setLineDash([]); h.fillStyle = '#5b6b75'; h.font = '11px sans-serif'; h.textAlign = 'left'; h.fillText('15% = no link', 60, yb - 5);
+  // years
+  const c3 = document.getElementById('gnYears'), y3 = c3.getContext('2d'); y3.clearRect(0, 0, c3.width, c3.height);
+  const Y = res.years.filter(v => v.near != null && v.far != null), all = Y.flatMap(v => [v.near, v.far]), lo = Math.min(...all, 0) - .01, hi = Math.max(...all, 0) + .01;
+  const X = k => 60 + k * (c3.width - 90) / Math.max(1, Y.length - 1), Yp = v => 40 + (c3.height - 90) * (hi - v) / (hi - lo);
+  y3.font = 'bold 15px sans-serif'; y3.fillStyle = '#10202a'; y3.fillText('Summer greenness each year (above or below the area average)', 12, 22);
+  y3.strokeStyle = '#ccc'; y3.beginPath(); y3.moveTo(56, Yp(0)); y3.lineTo(c3.width - 20, Yp(0)); y3.stroke();
+  [['near', '#2e8b57', 'Within 100 m of fracture'], ['far', '#c9a227', '300 m+ away']].forEach(([key, cl, lb], z) => {
+    y3.strokeStyle = y3.fillStyle = cl; y3.lineWidth = 3; y3.beginPath(); Y.forEach((v, k) => { k ? y3.lineTo(X(k), Yp(v[key])) : y3.moveTo(X(k), Yp(v[key])); }); y3.stroke();
+    Y.forEach((v, k) => { y3.beginPath(); y3.arc(X(k), Yp(v[key]), 4, 0, 7); y3.fill(); }); y3.font = '13px sans-serif'; y3.fillText('● ' + lb, 60 + z * 220, c3.height - 12); });
+  y3.fillStyle = '#10202a'; y3.font = '12px sans-serif'; y3.textAlign = 'center'; Y.forEach((v, k) => y3.fillText(v.y, X(k), c3.height - 34)); y3.textAlign = 'left';
+  // text
+  const spotP = SPOTS.slice(0, 5).map(s => { const i = Math.floor((B.n - s.lat) / (B.n - B.s) * H), j = Math.floor((s.lng - B.w) / (B.e - B.w) * W), v = res.pers[i * W + j]; return `${spotName(s)}: ${v == null ? '–' : Math.round(v * 100) + '%'}`; }).join(' · ');
+  const nearW = Y.filter(v => v.near > v.far).length, d = S.real.diff;
+  let verdict;
+  if (NOFR) verdict = 'No fracture is mapped here, so only the green map is shown.';
+  else if (d > 0.02 && S.rank != null && S.rank <= 0.1) verdict = `<b>Supports the fracture map.</b> Land within 100 m of the fracture stays greener in summer than land 300 m+ away (by ${d.toFixed(3)} NDVI), in ${nearW} of ${Y.length} years. Moving the fracture lines to random nearby places gave a difference this large only ${Math.round(S.rank * 100)}% of the time.`;
+  else if (d > 0.005) verdict = `<b>Weak support.</b> Land near the fracture is slightly greener in summer (by ${d.toFixed(3)} NDVI, ${nearW} of ${Y.length} years), but random nearby lines give similar results ${S.rank != null ? Math.round(S.rank * 100) + '% of the time' : ''}. Treat the fracture as unconfirmed by vegetation.`;
+  else verdict = `<b>No support from vegetation.</b> Land near the fracture is not greener in summer than land further away (difference ${d == null ? '–' : d.toFixed(3)} NDVI). The fracture may be dry, deeper, or mapped slightly off. Check the green map for a nearby green band instead.`;
+  document.getElementById('gnOut').innerHTML = `${verdict}<br>Share of summers among the greenest 15%: ${spotP}.<br>${res.nScenes} clear images from ${res.years[0]?.y} to ${res.years[res.years.length - 1]?.y}, checked ${res.when}. NDVI from Sentinel-2 (ESA Copernicus, via AWS Earth Search), 20 m pixels.<br><i>Irrigated crops, orchards and trees by wells and nalas also stay green, so a green patch is a clue, not proof. A green band running straight for hundreds of metres matters more than a single green field.</i>`;
+}
+function initGreen() {
+  const sel = document.getElementById('gnSeason');
+  const load = () => { let r = null; try { r = JSON.parse(localStorage.getItem(gKey()) || 'null'); } catch (e) { } if (r) { showGreen(r); document.getElementById('gnStat').textContent = `Showing saved result from ${r.when}. Run again to refresh.`; } else { ['gnMap', 'gnChart', 'gnYears'].forEach(id => { const c = document.getElementById(id); c.getContext('2d').clearRect(0, 0, c.width, c.height); }); document.getElementById('gnOut').textContent = ''; document.getElementById('gnStat').textContent = 'Downloads about 100–200 MB of satellite images, so use Wi-Fi. Takes 2–5 minutes. Results are saved on this device.'; } };
+  sel.onchange = load; document.getElementById('gnRun').onclick = runGreen; load();
 }
 
 function initDrill() { const sel = fillSpotSelect('drSpot'); sel.onchange = drawDrill; const r = document.getElementById('drD'); r.oninput = drawDrill; r.value = 300; drawDrill(); }

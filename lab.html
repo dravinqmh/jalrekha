@@ -40,6 +40,7 @@ table{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}td,th{pa
   <button data-t="vwt">Weights</button>
   <button data-t="vrain">Rain flow</button>
   <button data-t="vgw">Underground flow</button>
+  <button data-t="vgreen">Summer green check</button>
   <button data-t="vdrill">Drill sim</button>
   <button data-t="vrep">Survey report</button>
   <button data-t="var">Camera arrow</button>
@@ -110,6 +111,18 @@ table{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}td,th{pa
   <div id="gwOut" class="note"></div>
 </section>
 
+<section id="vgreen">
+  <h2>Does it stay green in summer along the fracture?</h2>
+  <p class="lead">Plants that stay green in April–May, when the land is driest, often have shallow groundwater. This check uses every clear Sentinel-2 satellite image of April and May since 2017 and compares how green each place stays near and away from the mapped fractures.</p>
+  <div class="row"><label for="gnSeason">Season</label><select id="gnSeason"><option value="4,5">Peak summer (Apr–May)</option><option value="2,3,4,5">Whole dry season (Feb–May)</option><option value="10,11">After monsoon (Oct–Nov)</option></select>
+  <button class="btn" id="gnRun">Run satellite check</button></div>
+  <div id="gnStat" class="note">Downloads about 100–200 MB of satellite images, so use Wi-Fi. Takes 2–5 minutes. Results are saved on this device.</div>
+  <div class="card"><canvas id="gnMap" width="720" height="720"></canvas></div>
+  <div class="card"><canvas id="gnChart" width="720" height="380"></canvas></div>
+  <div class="card"><canvas id="gnYears" width="720" height="320"></canvas></div>
+  <div id="gnOut" class="note"></div>
+</section>
+
 <section id="vdrill">
   <h2>Drill simulator</h2>
   <p class="lead">Pick a spot, then drag the depth. See which layers the bit passes and the estimated chance of having hit water by that depth.</p>
@@ -167,5 +180,5 @@ table{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}td,th{pa
 </script>
 <script src="vendor/three.min.js"></script>
 <script src="vendor/OrbitControls.js"></script>
-<script src="lab.js?v=5"></script>
+<script src="lab.js?v=6"></script>
 </body></html>
